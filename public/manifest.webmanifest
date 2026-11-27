@@ -1,0 +1,10 @@
+{
+  "name": "Wegenwerken – mijn route",
+  "short_name": "Wegenwerken",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b5cad",
+  "theme_color": "#0b5cad",
+  "lang": "nl-BE",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

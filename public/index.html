@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wegenwerken – mijn route</title>
+  <meta name="theme-color" content="#0b5cad">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>🚧 Wegenwerken</h1>
+    <a href="/beheer">Werfleider</a>
+  </header>
+  <div class="toast-wrap" id="toasts" aria-live="polite"></div>
+
+  <main>
+    <section id="tab-vandaag">
+      <div id="notif-box" class="hint hidden">
+        Wil je een melding als er iets verandert op jouw route?
+        <button class="ghost" id="notif-btn" style="margin-left:8px">Meldingen aanzetten</button>
+      </div>
+      <div id="vandaag"></div>
+    </section>
+
+    <section id="tab-kaart" class="hidden">
+      <div class="legend" id="legend"></div>
+      <div id="map-all" class="map"></div>
+      <div id="lijst"></div>
+    </section>
+
+    <section id="tab-routes" class="hidden">
+      <div class="card">
+        <h2>Nieuwe route toevoegen</h2>
+        <div class="hint" id="pick-hint">Tik op de kaart om je <b>vertrekpunt</b> te kiezen.</div>
+        <div id="map-pick" class="map small"></div>
+        <label for="r-naam">Naam</label>
+        <input id="r-naam" placeholder="Bv. Naar het werk" maxlength="40">
+        <div class="row">
+          <div><label for="r-tijd">Vertrektijd</label><input id="r-tijd" type="time" value="07:45"></div>
+          <div><label for="r-dagen">Dagen</label>
+            <select id="r-dagen"><option value="werkdagen">Werkdagen</option><option value="alle">Elke dag</option></select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="ghost" id="pick-reset">Opnieuw kiezen</button>
+          <button class="primary" id="pick-save" disabled>Route opslaan</button>
+        </div>
+        <p class="muted" id="pick-status"></p>
+      </div>
+      <div id="routes-lijst"></div>
+      <p class="muted">🔒 Je routes blijven op je eigen toestel. De server krijgt nooit je locatie te zien.</p>
+    </section>
+  </main>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="vandaag" aria-selected="true">Vandaag</button>
+    <button role="tab" data-tab="kaart" aria-selected="false">Kaart</button>
+    <button role="tab" data-tab="routes" aria-selected="false">Mijn routes</button>
+  </nav>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/geo.js"></script>
+  <script src="/common.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

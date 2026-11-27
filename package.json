@@ -1,0 +1,13 @@
+{
+  "name": "wegenwerken-interface",
+  "version": "0.1.0",
+  "description": "Dagelijkse wegenwerken-status voor gemeenten: werfleiders publiceren, inwoners krijgen updates op hun eigen route.",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
