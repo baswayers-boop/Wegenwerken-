@@ -38,6 +38,34 @@ In productie bestaan er geen demo-accounts. Zet de server achter HTTPS (reverse 
 - Elke update bewaart wie ze publiceerde (naam + bedrijf, altijd van het account, niet van de client).
 - Alles is per gemeente afgeschermd (multi-tenant): een account ziet nooit data van een andere gemeente. Dit staat in `test/api.test.js`.
 
+## Wachtwoord vergeten en e-mail
+
+- **Gemeente en aannemer:** “Wachtwoord vergeten?” op de aanmeldpagina. Het antwoord is altijd hetzelfde, ook voor onbekende adressen (geen account-enumeratie). De link is 1 uur geldig en eenmalig; na een reset word je overal afgemeld en krijg je een melding van de wijziging. Een niet-geaccepteerde uitnodiging krijgt een nieuwe uitnodiging. Aanvragen worden afgeremd per ip en per adres.
+- **Inwoners hebben geen wachtwoord.** Wie bij een vraag een e-mailadres opgaf, kan op een nieuw toestel via “Gesprekken kwijt?” een eenmalige herstellink krijgen; het oude toestel blijft werken.
+- **Mail instellen** (anders wordt alles in de serverlog geschreven, enkel voor ontwikkeling):
+  ```bash
+  MAIL_TRANSPORT=smtp SMTP_HOST=smtp.jouwgemeente.be SMTP_PORT=587 SMTP_SECURE=starttls \
+  SMTP_USER=... SMTP_PASS=... MAIL_FROM="Wegenwerken <noreply@jouwgemeente.be>" npm start
+  ```
+  `SMTP_SECURE`: `tls` (poort 465), `starttls` (587) of `none`. Uitnodigingen worden dan ook automatisch gemaild. Zet SPF/DKIM op het afzenderdomein in orde.
+
+## Agenda en tijdlijn
+
+- Per werf deelt de gemeente of de toegewezen aannemer de werf op in **fases** (titel, periode, verwachte impact: geen/hinder/afgesloten).
+- Inwoners hebben een tab **Agenda**: chronologische lijst (“Vandaag, Morgen, …”), een **tijdlijn** (Gantt) en een filter “enkel mijn route/buurt”. De widget toont “Binnenkort” en de tijdlijn.
+- **Agenda-abonnement:** `/api/g/<slug>/agenda.ics` (optioneel `?werf=<id>`) werkt in Google, Apple en Outlook; wijzigingen komen vanzelf mee.
+
+## Huisstijl
+
+Per gemeente instelbaar in `Beheer → Website & instellingen`: hoofd- en accentkleur, lettertype (systeem/serif/afgerond), hoekstijl, logo (https-link). Dit geldt voor de app, de widget en het beheer. Er zijn presets; **de Grimbergen-preset is voorlopig** (afgeleid van de wapenkleuren, geen officiële huisstijl). Vul de waarden uit de huisstijlgids van de gemeente in. Er worden geen logo's meegeleverd.
+
+## Facebook en “Ge zijt van…”-groepen
+
+Facebook laat apps niet meer automatisch in groepen posten, en groepsinhoud uitlezen kan niet. Wat wel werkt:
+- Elke werf heeft een **deelpagina** (`/w/<slug>/<id>`) met Open Graph-tags en een kleurkaart met de actuele status. Inwoners delen via de knop “↗ Delen”.
+- In het beheer staat per werf een **kant-en-klaar bericht** (status, omleiding, extra tijd, planning, link) om te kopiëren naar de gemeentepagina of een groep. Vraag de groepsbeheerder het te pinnen.
+- Een volgende stap is een **gemeentelijke Facebook-pagina** automatisch laten posten via de Meta Graph API (vereist een Meta-app en review).
+
 ## Vragen en feedback
 
 - **Zonder account.** Bij het versturen krijgt het toestel een geheime code (enkel de hash staat op de server). Met die code leest de inwoner het antwoord en kan hij reageren; zonder code is een gesprek niet te openen (404, ook niet als het bestaat). Een melding "nieuw antwoord" verschijnt live in de app (rode stip op de tab).
@@ -78,6 +106,7 @@ Werfleider/aannemer ──(sessie)──▶ server.js ──SSE /api/g/<slug>/ev
 server.js         HTTP, API, SSE, statische bestanden, CSP
 lib/auth.js       scrypt, sessies, rem op aanmelden
 lib/store.js      JSON-opslag, gemeenten aanmaken
+lib/mail.js       SMTP-client zonder dependencies
 lib/seed.js       demodata
 scripts/          create-gemeente
 public/           inwoners-app (index/app), widget (embed*, widget.js), beheer.*, PWA (sw.js, manifest)
@@ -91,7 +120,7 @@ test/             node:test – API, rollen, isolatie, geo
 |---|---|---|
 | Meldingen | enkel als de app open staat | Web Push / FCM / APNs (zone i.p.v. exacte locatie) |
 | Opslag | JSON-bestand | PostgreSQL + PostGIS, back-ups |
-| E-mail | uitnodigingslink en antwoorden zien we enkel in de app; geen mails verstuurd | zelf mailen (SMTP), wachtwoord vergeten, 2FA/SSO via gemeente |
+| Antwoorden | enkel in de app zichtbaar | mail bij een antwoord (mailer is er nu al) | zelf mailen (SMTP), wachtwoord vergeten, 2FA/SSO via gemeente |
 | Adressen/routes | Nominatim + OSRM-demo | eigen instanties of Geopunt/Mapbox; fiets/te voet/OV |
 | Werven | één polylijn | meerdere fases/zones, planning per dag, foto's |
 | Data | handmatig | GIPOD/DATEX II-koppeling en export, Waze-feed valideren |

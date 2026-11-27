@@ -47,7 +47,8 @@ function werfHtml(p) {
       <p>${esc(h.bericht || p.beschrijving)}</p>
       ${h.omleiding ? `<p class="omleiding">${esc(h.omleiding)}</p>` : ''}
       <p class="muted">${h.tijdstip ? 'Update ' + tijdGeleden(h.tijdstip) : 'Start ' + esc(p.start || 'binnenkort')}${p.einde ? ' · tot ± ' + esc(p.einde) : ''}</p>
-      <p><button class="ghost" data-vraag="${esc(p.id)}">💬 Vraag hierover</button></p>
+      ${faseSamenvatting(p)}
+      <p><button class="ghost" data-vraag="${esc(p.id)}">💬 Vraag hierover</button> <button class="ghost" data-deel="${esc(p.id)}">↗ Delen</button></p>
     </div></div>`;
 }
 
@@ -282,6 +283,69 @@ async function reactieVerzenden(form) {
   } catch (err) { toast(err.message); }
 }
 
+// ---------- Agenda & tijdlijn ----------
+function renderAgenda() {
+  const weergave = document.querySelector('input[name=ag-weergave]:checked').value;
+  let lijst = projects;
+  if ($('#ag-mijn').checked) {
+    const ids = new Set();
+    for (const p of projects) {
+      if (data.routes.some((r) => nabijRoute(r.punten, p)) || data.plekken.some((pl) => nabijAdres(pl, p))) ids.add(p.id);
+    }
+    lijst = projects.filter((p) => ids.has(p.id));
+    if (!ids.size && (data.routes.length || data.plekken.length)) { $('#agenda-inhoud').innerHTML = '<div class="card"><p class="muted">Geen geplande werken op je routes of in je buurt. 🎉</p></div>'; return; }
+  }
+  $('#agenda-inhoud').innerHTML = weergave === 'lijst' ? agendaHtml(agendaItems(lijst)) : tijdlijnHtml(lijst);
+}
+
+function agendaLinks() {
+  const pad = `/api/g/${slug}/agenda.ics`, abs = location.origin + pad;
+  $('#ag-ics').href = pad;
+  $('#ag-abonneer').href = abs.replace(/^https?:/, 'webcal:');
+  $('#ag-google').href = 'https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(abs.replace(/^https?:/, 'webcal:'));
+}
+
+// ---------- Delen & deep links ----------
+function deel(id) {
+  const p = projects.find((x) => x.id === id);
+  if (!p) return;
+  const url = `${location.origin}/w/${slug}/${id}`; // deelpagina met voorbeeldkaart (Open Graph)
+  const titel = `${STATUS[p.huidig.status].icoon} ${p.naam}: ${STATUS[p.huidig.status].label}`;
+  if (navigator.share) navigator.share({ title: titel, text: p.huidig.bericht || p.beschrijving, url }).catch(() => {});
+  else window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), '_blank', 'noopener');
+}
+
+function volgDeepLink() {
+  const q = new URLSearchParams(location.search);
+  const werf = projects.find((p) => p.id === q.get('werf'));
+  if (werf && heeftKaart) {
+    showTab('kaart');
+    setTimeout(() => { mapK.invalidateSize(); mapK.fitBounds(L.latLngBounds(werf.geometrie).pad(0.8)); }, 120);
+    toast(`${STATUS[werf.huidig.status].icoon} ${werf.naam}: ${werf.huidig.bericht || STATUS[werf.huidig.status].label}`);
+    history.replaceState(null, '', location.pathname);
+  }
+}
+
+async function volgHerstelLink() {
+  const token = new URLSearchParams(location.search).get('herstel');
+  if (!token) return false;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const r = await api(`/g/${slug}/berichten/herstel/${encodeURIComponent(token)}`, { method: 'POST', body: {} });
+    for (const b of r.berichten) if (!tickets.some((t) => t.id === b.id)) tickets.push({ id: b.id, token: b.token, gezien: 0 });
+    bewaarTickets(); await laadBerichten(); showTab('vragen');
+    toast(`✔ ${r.berichten.length} gesprek${r.berichten.length === 1 ? '' : 'ken'} teruggevonden op dit toestel.`);
+  } catch { toast('Deze herstel-link is ongeldig of verlopen. Vraag een nieuwe aan.'); showTab('vragen'); }
+  return true;
+}
+
+async function herstelAanvragen(e) {
+  e.preventDefault();
+  try { await api(`/g/${slug}/berichten/herstel`, { method: 'POST', body: { email: $('#h-mail').value } }); } catch { /* altijd dezelfde uitleg */ }
+  $('#h-uitleg').textContent = 'Als dit e-mailadres bij een bericht hoort, vind je binnen enkele minuten een mail met een link. Controleer ook je spam.';
+  $('#h-uitleg').classList.remove('hidden');
+}
+
 // ---------- meldingen ----------
 function toast(msg) {
   const d = document.createElement('div');
@@ -316,14 +380,14 @@ function notifKnop() {
 
 // ---------- tabs & data ----------
 function showTab(naam) {
-  for (const s of ['vandaag', 'kaart', 'plekken', 'vragen']) $('#tab-' + s).classList.toggle('hidden', s !== naam);
+  for (const s of ['vandaag', 'kaart', 'agenda', 'plekken', 'vragen']) $('#tab-' + s).classList.toggle('hidden', s !== naam);
   document.querySelectorAll('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === naam)));
   if (heeftKaart) setTimeout(() => { mapV.invalidateSize(); mapK.invalidateSize(); }, 50);
   if (naam === 'vragen') { for (const t of tickets) if (t.data) t.gezien = t.data.berichten.filter((m) => m.van === 'medewerker').length; bewaarTickets(); $('#vragen-dot').classList.add('hidden'); }
   window.scrollTo(0, 0);
 }
 function renderAll() {
-  renderVandaag(); renderPlekken(); renderVragen(); notifKnop();
+  renderVandaag(); renderPlekken(); renderVragen(); renderAgenda(); notifKnop();
   $('#legend').innerHTML = Object.keys(STATUS).map(statusBadge).join('');
   tekenKaart(layerK, mapK);
 }
@@ -354,7 +418,7 @@ async function init() {
   try { cfg = await api('/g/' + slug); } catch { document.querySelector('main').innerHTML = '<div class="card"><h2>Gemeente niet gevonden</h2></div>'; return; }
   document.title = `Wegenwerken ${cfg.naam}`;
   $('#titel').textContent = `🚧 ${cfg.naam}`;
-  document.documentElement.style.setProperty('--brand', cfg.kleur);
+  pasThemaToe(cfg);
   data = store.get('wi.v2.' + slug, { plekken: [], routes: [] });
   seen = store.get('wi.seen.' + slug, {});
   tickets = store.get('wi.v2.msgs.' + slug, []);
@@ -369,10 +433,11 @@ async function init() {
   }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-tab],[data-tab-go],[data-del-plek],[data-del-route],[data-vraag],[data-vergeet],#a-bewaar');
+    const t = e.target.closest('[data-tab],[data-tab-go],[data-del-plek],[data-del-route],[data-vraag],[data-deel],[data-vergeet],#a-bewaar');
     if (!t) return;
     if (t.dataset.tab || t.dataset.tabGo) showTab(t.dataset.tab || t.dataset.tabGo);
     else if (t.id === 'a-bewaar') adresBewaren();
+    else if (t.dataset.deel) deel(t.dataset.deel);
     else if (t.dataset.vraag) { showTab('vragen'); $('#v-werf').value = t.dataset.vraag; $('#v-tekst').focus(); }
     else if (t.dataset.vergeet) { tickets = tickets.filter((x) => x.id !== t.dataset.vergeet); bewaarTickets(); renderVragen(); }
     else if (t.dataset.delPlek) {
@@ -386,6 +451,10 @@ async function init() {
   });
   $('#adres-form').addEventListener('submit', adresZoeken);
   $('#vraag-form').addEventListener('submit', vraagVerzenden);
+  $('#herstel-form').addEventListener('submit', herstelAanvragen);
+  document.querySelectorAll('input[name=ag-weergave]').forEach((i) => i.addEventListener('change', renderAgenda));
+  $('#ag-mijn').addEventListener('change', renderAgenda);
+  agendaLinks();
   $('#v-mail').addEventListener('input', () => $('#v-toest').classList.toggle('hidden', !$('#v-mail').value.trim()));
   document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-reactie]'); if (f) { e.preventDefault(); reactieVerzenden(f); } });
   $('#route-form').addEventListener('submit', routeBewaren);
@@ -393,7 +462,9 @@ async function init() {
 
   await laad(true);
   await laadBerichten();
-  if (!data.plekken.length) showTab('plekken');
+  const herstelDoorgevoerd = await volgHerstelLink();
+  if (!herstelDoorgevoerd && !data.plekken.length && !new URLSearchParams(location.search).get('werf')) showTab('plekken');
+  volgDeepLink();
   const es = new EventSource(`/api/g/${slug}/events`);
   es.addEventListener('update', () => laad());
   es.addEventListener('project', () => laad());

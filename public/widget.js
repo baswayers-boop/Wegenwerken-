@@ -18,6 +18,10 @@ function render() {
     : worst >= 0 ? hero('ok', '🚧', 'Werken bezig', 'Geen grote hinder gemeld.')
     : hero('ok', '✅', 'Alles vrij', 'Momenteel geen werken met hinder.');
   $('#w-lijst').innerHTML = `<h3>Actuele werven</h3>${actueel.length ? actueel.map(werfRij).join('') : '<p class="muted">Geen actieve werven.</p>'}`;
+  const komend = agendaItems(projects, { dagen: 60 }).filter((i) => i.soort !== 'bezig').slice(0, 6);
+  $('#w-planning').innerHTML = `<h3>📅 Binnenkort</h3>${komend.length ? agendaHtml(komend) : '<p class="muted">Geen geplande wijzigingen.</p>'}
+    <details><summary>📊 Tijdlijn van alle werven</summary>${tijdlijnHtml(projects)}</details>
+    <p class="muted"><a href="/api/g/${esc(cfg.slug)}/agenda.ics">📲 Abonneer op de planning</a></p>`;
   if (typeof L !== 'undefined') { layer.clearLayers(); tekenWerven(layer, projects); }
   meldHoogte();
 }
@@ -56,7 +60,7 @@ async function init() {
   const slug = location.pathname.split('/')[2];
   try { cfg = await api('/g/' + encodeURIComponent(slug)); }
   catch { document.body.innerHTML = '<p>Gemeente niet gevonden.</p>'; return; }
-  document.documentElement.style.setProperty('--brand', cfg.kleur);
+  pasThemaToe(cfg);
   $('#w-app').href = `/g/${cfg.slug}`;
   if (typeof L !== 'undefined') { map = baseMap('w-map', cfg); layer = L.layerGroup().addTo(map); }
   else $('#w-map').textContent = 'Kaart kon niet geladen worden.';

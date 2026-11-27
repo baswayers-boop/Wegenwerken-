@@ -23,10 +23,36 @@ const show = (id, on) => $(id).classList.toggle('hidden', !on);
 // ---------- aanmelden / uitnodiging ----------
 async function start() {
   const invite = new URLSearchParams(location.search).get('uitnodiging');
+  const reset = new URLSearchParams(location.search).get('reset');
   if (invite) return startInvite(invite);
+  if (reset) return startReset(reset);
   try { me = await api('/auth/me'); enter(); } catch { showLogin(); }
 }
-function showLogin() { show('#v-login', true); show('#v-invite', false); show('#v-app', false); show('#logout', false); $('#wie').textContent = ''; }
+function showLogin() { show('#v-login', true); show('#v-vergeten', false); show('#v-reset', false); show('#v-invite', false); show('#v-app', false); show('#logout', false); $('#wie').textContent = ''; }
+
+
+async function startReset(token) {
+  try {
+    const r = await api('/auth/reset/' + encodeURIComponent(token));
+    $('#r-tekst').textContent = `Kies een nieuw wachtwoord voor ${r.email}. Je wordt daarna overal afgemeld.`;
+    show('#v-reset', true);
+    $('#reset-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/auth/reset/' + encodeURIComponent(token), { method: 'POST', body: { password: $('#r-pw').value } });
+        history.replaceState(null, '', '/beheer');
+        show('#v-reset', false); showLogin(); toast('Wachtwoord gewijzigd ✔ Meld je nu aan.');
+      } catch (err) { fail(err); }
+    };
+  } catch { toast('Deze link is ongeldig of verlopen. Vraag een nieuwe aan.'); show('#v-reset', false); show('#v-vergeten', true); }
+}
+$('#naar-vergeten').onclick = (e) => { e.preventDefault(); show('#v-login', false); show('#v-vergeten', true); $('#v-mail').value = $('#l-mail').value; };
+$('#terug-login').onclick = (e) => { e.preventDefault(); show('#v-vergeten', false); $('#v-klaar').classList.add('hidden'); show('#v-login', true); };
+$('#vergeten-form').onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api('/auth/vergeten', { method: 'POST', body: { email: $('#v-mail').value } }); } catch { /* zelfde uitleg: geen informatie lekken */ }
+  $('#v-klaar').classList.remove('hidden');
+};
 
 async function startInvite(token) {
   try {
@@ -47,7 +73,7 @@ async function startInvite(token) {
 
 async function enter() {
   show('#v-login', false); show('#v-app', true); show('#logout', true);
-  document.documentElement.style.setProperty('--brand', me.gemeente.kleur);
+  pasThemaToe(me.gemeente);
   $('#titel').textContent = `🦺 ${me.gemeente.naam}`;
   $('#wie').innerHTML = `${esc(me.user.naam)}<span class="rol">${me.user.rol === 'gemeente' ? (me.user.eigenaar ? 'Gemeente · eigenaar' : 'Gemeente') : 'Aannemer' + (me.user.bedrijf ? ' · ' + esc(me.user.bedrijf) : '')}</span>`;
   await laadAlles();
@@ -123,6 +149,17 @@ function renderDetail(p) {
         <p><button class="primary big" type="submit">📣 Publiceer update</button></p>
         <p class="muted">Inwoners met een adres of route in de buurt krijgen meteen een melding.</p>
       </form></div>
+    <div class="card"><h3>📅 Planning (fases)</h3>
+      <p class="muted">Verdeel de werf in fases met een verwachte impact. Inwoners zien dit in de agenda en de tijdlijn, en kunnen de planning in hun eigen agenda zetten.</p>
+      <div id="fase-editor"></div>
+      <p><button class="ghost" data-fase="nieuw" type="button">➕ Fase toevoegen</button> <button class="primary" data-fase="opslaan" type="button">Planning opslaan</button></p>
+      <div id="fase-preview"></div></div>
+    <div class="card"><h3>📣 Delen op Facebook</h3>
+      <p class="muted">Facebook laat apps niet meer automatisch in groepen posten. Kopieer onderstaand bericht en plaats het in de pagina van de gemeente of in een “Ge zijt van…”-groep. Vraag de groepsbeheerder het bericht vast te pinnen. De link toont een voorbeeldkaart met de actuele status.</p>
+      <textarea id="fb-tekst" class="code" style="min-height:150px">${esc(facebookTekst(p))}</textarea>
+      <p><button class="primary" data-fb="kopieer" type="button">📋 Kopieer bericht</button>
+      <a class="ghost btn-link" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(location.origin + '/w/' + me.gemeente.slug + '/' + p.id)}">Open Facebook-delen</a></p>
+      <p class="muted">Het bericht wordt opgebouwd uit de laatste update; publiceer eerst je update en kopieer dan.</p></div>
     ${isGemeente() ? `<div class="card"><h3>Toegang voor aannemers</h3>
       <div class="checks">${aannemers().length ? aannemers().map((u) => `<label><input type="checkbox" data-toegang="${esc(u.id)}"${p.toegang.includes(u.id) ? ' checked' : ''}> ${esc(u.naam)} ${u.bedrijf ? '· ' + esc(u.bedrijf) : ''}</label>`).join('') : '<p class="muted">Nog geen aannemers. Nodig er een uit via “Team & toegang”.</p>'}</div>
       <p><button class="ghost" data-act="toegang-opslaan">Toegang opslaan</button>
@@ -132,6 +169,7 @@ function renderDetail(p) {
       <span class="muted">${new Date(u.tijdstip).toLocaleString('nl-BE')} · ${esc(u.auteur)}</span>
       <div>${esc(u.bericht)}</div>${u.omleiding ? `<div class="omleiding">${esc(u.omleiding)}</div>` : ''}
       ${u.vertragingMin ? `<div class="muted">+${u.vertragingMin} min</div>` : ''}</li>`).join('') : '<li class="muted">Nog geen updates.</li>'}</ul></div>`;
+  fasen = (p.fases || []).map((f) => ({ ...f })); tekenFases(p);
   $('#u-form').onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -185,6 +223,46 @@ function tekenEdit() {
   if (draw.length > 1) L.polyline(draw, { color: '#dc2626', weight: 7 }).addTo(layer);
 }
 
+
+
+// ---------- planning-editor & Facebook ----------
+let fasen = [];
+function facebookTekst(p) {
+  const h = p.huidig, s = STATUS[h.status];
+  const nu = faseNu(p), volgende = faseVolgende(p);
+  const kern = [
+    `${s.icoon} ${s.label.toUpperCase()} – ${p.naam}`,
+    h.bericht || p.beschrijving,
+    h.omleiding && `↪ Omleiding: ${h.omleiding}`,
+    h.vertragingMin > 0 && `⏱ Reken op ± ${h.vertragingMin} min extra.`,
+    nu && `📅 Nu: ${nu.titel} (tot ${kortDatum(nu.einde)})${volgende ? ` · Daarna: ${volgende.titel} (vanaf ${kortDatum(volgende.start)})` : ''}`,
+  ].filter(Boolean);
+  return [...kern, '', `👉 Actuele status en meldingen op jouw route: ${location.origin}/w/${me.gemeente.slug}/${p.id}`].join('\n');
+}
+
+function tekenFases(p) {
+  $('#fase-editor').innerHTML = fasen.length ? fasen.map((f, i) => `<div class="fase">
+    <label for="fa-t${i}">Titel</label><input id="fa-t${i}" data-fi="${i}" data-veld="titel" maxlength="80" value="${esc(f.titel)}" placeholder="Bv. Rioleringswerken">
+    <div class="row"><div><label for="fa-s${i}">Start</label><input id="fa-s${i}" type="date" data-fi="${i}" data-veld="start" value="${esc(f.start)}"></div>
+      <div><label for="fa-e${i}">Einde</label><input id="fa-e${i}" type="date" data-fi="${i}" data-veld="einde" value="${esc(f.einde)}"></div>
+      <div><label for="fa-h${i}">Impact</label><select id="fa-h${i}" data-fi="${i}" data-veld="hinder">${Object.entries(HINDER).map(([k, v]) => `<option value="${k}"${f.hinder === k ? ' selected' : ''}>${v.icoon} ${esc(v.label)}</option>`).join('')}</select></div></div>
+    <label for="fa-o${i}">Toelichting (optioneel)</label><input id="fa-o${i}" data-fi="${i}" data-veld="omschrijving" maxlength="300" value="${esc(f.omschrijving)}">
+    <div><button class="ghost danger" data-fase="weg" data-i="${i}" type="button">Fase verwijderen</button></div></div>`).join('')
+    : '<p class="muted">Nog geen fases. Zonder planning gebruiken we enkel de start- en einddatum van de werf.</p>';
+  tekenFasePreview(p);
+}
+function tekenFasePreview(p) {
+  const geldig = fasen.filter((f) => f.start && f.einde && f.start <= f.einde);
+  $('#fase-preview').innerHTML = geldig.length ? tijdlijnHtml([{ ...p, fases: geldig }]) : '';
+}
+
+document.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-fi]');
+  if (!el) return;
+  fasen[Number(el.dataset.fi)][el.dataset.veld] = el.value;
+  const p = projects.find((x) => x.id === openId);
+  if (p) tekenFasePreview(p);
+});
 
 // ---------- berichten ----------
 function renderBerichten() {
@@ -276,7 +354,8 @@ function renderTeam() {
     e.preventDefault();
     try {
       const r = await api('/admin/users', { method: 'POST', body: { naam: $('#t-naam').value, bedrijf: $('#t-bedrijf').value, email: $('#t-mail').value, rol: $('#t-rol').value } });
-      laatsteLink = r.uitnodigingsLink; users = await api('/admin/users'); renderTeam(); toast('Uitnodiging gemaakt ✔');
+      laatsteLink = r.uitnodigingsLink; users = await api('/admin/users'); renderTeam();
+      toast(r.mailVerstuurd ? 'Uitnodiging gemaild ✔ (de link staat ook hieronder)' : 'Uitnodiging gemaakt ✔ Stuur de link zelf door (er is geen mailserver ingesteld).');
     } catch (err) { fail(err); }
   };
 }
@@ -287,31 +366,53 @@ function renderSite() {
   const embed = `<script src="${location.origin}/embed.js" data-gemeente="${g.slug}" async></script>`;
   $('#p-site').innerHTML = `
     <div class="card"><h2>🌐 Op de website van de gemeente</h2>
-      <p>Kopieer deze code in een HTML-blok op de gemeentelijke website. Bezoekers zien meteen de actuele werven, een kaart en een adrescontrole.</p>
+      <p>Kopieer deze code in een HTML-blok op de gemeentelijke website. Bezoekers zien meteen de actuele werven, de planning, een kaart en een adrescontrole, in de huisstijl hieronder.</p>
       <textarea class="code" id="s-code" readonly>${esc(embed)}</textarea>
       <p><button class="ghost" data-act="kopieer-code">📋 Kopieer code</button></p>
-      <p class="muted">Rechtstreekse link naar de app voor inwoners: <a href="/g/${esc(g.slug)}" target="_blank" rel="noopener">${esc(location.origin)}/g/${esc(g.slug)}</a></p>
+      <p class="muted">Link naar de app voor inwoners: <a href="/g/${esc(g.slug)}" target="_blank" rel="noopener">${esc(location.origin)}/g/${esc(g.slug)}</a><br>
+      Agenda om te abonneren: <a href="/api/g/${esc(g.slug)}/agenda.ics">${esc(location.origin)}/api/g/${esc(g.slug)}/agenda.ics</a></p>
     </div>
-    <div class="card"><h2>Instellingen</h2>
+    <div class="card"><h2>🎨 Huisstijl</h2>
+      <div class="hint">De presets zijn <strong>voorlopig</strong>. Voor de officiële huisstijl van de gemeente (kleurcodes, lettertype, logo) vraag je de huisstijlgids aan de communicatiedienst en vul je de waarden hieronder in.</div>
+      <label>Start vanaf een voorbeeld</label>
+      <div class="kleurstaal">${Object.entries(THEMA_PRESETS).map(([k, t]) => `<button type="button" data-preset="${k}"><i style="background:${t.kleur}"></i><i style="background:${t.accent}"></i> ${esc(t.naam)}</button>`).join('')}</div>
       <form id="s-form">
         <label for="s-naam">Naam van de gemeente</label><input id="s-naam" maxlength="80" value="${esc(g.naam)}">
-        <label for="s-kleur">Huiskleur</label><input id="s-kleur" type="color" value="${esc(g.kleur)}" style="height:48px">
+        <div class="row">
+          <div><label for="s-kleur">Hoofdkleur</label><input id="s-kleur" type="color" value="${esc(g.kleur)}" style="height:48px"></div>
+          <div><label for="s-accent">Accentkleur</label><input id="s-accent" type="color" value="${esc(g.accent)}" style="height:48px"></div>
+        </div>
+        <div class="row">
+          <div><label for="s-letter">Lettertype</label><select id="s-letter">${[['systeem', 'Systeemlettertype (neutraal)'], ['serif', 'Serif (klassiek)'], ['afgerond', 'Afgerond (vriendelijk)']].map(([k, l]) => `<option value="${k}"${g.lettertype === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label for="s-radius">Hoeken</label><select id="s-radius"><option value="rond"${g.radius === 'rond' ? ' selected' : ''}>Afgerond</option><option value="strak"${g.radius === 'strak' ? ' selected' : ''}>Strak</option></select></div>
+        </div>
+        <label for="s-logo">Logo (https-link naar een afbeelding, optioneel)</label>
+        <input id="s-logo" type="url" maxlength="300" placeholder="https://www.jouwgemeente.be/logo.svg" value="${esc(g.logoUrl)}">
+        <p class="muted">Gebruik enkel een logo waarvoor de gemeente zelf de rechten beheert. Je logo wordt van jullie eigen website geladen.</p>
         <label for="s-sites">Toegestane websites voor de widget (één per regel, https://…)</label>
         <textarea id="s-sites" placeholder="https://www.jouwgemeente.be">${esc(g.websites.join('\n'))}</textarea>
         <p class="muted">Enkel deze websites mogen de widget insluiten. Laat leeg om overal toe te staan (niet aanbevolen).</p>
         <p><button class="primary" type="submit">Opslaan</button></p>
       </form></div>
-    <div class="card"><h2>Voorbeeld</h2><iframe class="preview" src="/embed/${esc(g.slug)}" title="Voorbeeld van de widget"></iframe></div>`;
+    <div class="card"><h2>Voorbeeld</h2><iframe class="preview" id="s-voorbeeld" src="/embed/${esc(g.slug)}" title="Voorbeeld van de widget"></iframe></div>`;
+
+  const vul = (t) => { $('#s-kleur').value = t.kleur; $('#s-accent').value = t.accent; $('#s-letter').value = t.lettertype; $('#s-radius').value = t.radius; };
+  document.querySelectorAll('[data-preset]').forEach((b) => { b.onclick = () => { vul(THEMA_PRESETS[b.dataset.preset]); voorbeeld(); }; });
+  // direct meekijken in de beheerpagina zelf; opslaan maakt het definitief
+  const voorbeeld = () => pasThemaToe({ ...me.gemeente, kleur: $('#s-kleur').value, accent: $('#s-accent').value, lettertype: $('#s-letter').value, radius: $('#s-radius').value, logoUrl: $('#s-logo').value.trim() || '' });
+  ['#s-kleur', '#s-accent', '#s-letter', '#s-radius'].forEach((id) => $(id).addEventListener('input', voorbeeld));
+
   $('#s-form').onsubmit = async (e) => {
     e.preventDefault();
     try {
       me.gemeente = await api('/admin/gemeente', { method: 'PATCH', body: {
-        naam: $('#s-naam').value, kleur: $('#s-kleur').value,
-        websites: $('#s-sites').value.split('\n').map((s) => s.trim()).filter(Boolean) } });
-      document.documentElement.style.setProperty('--brand', me.gemeente.kleur);
+        naam: $('#s-naam').value, kleur: $('#s-kleur').value, accent: $('#s-accent').value, lettertype: $('#s-letter').value,
+        radius: $('#s-radius').value, logoUrl: $('#s-logo').value.trim(),
+        websites: $('#s-sites').value.split('\n').map((x) => x.trim()).filter(Boolean) } });
+      pasThemaToe(me.gemeente);
       $('#titel').textContent = `🦺 ${me.gemeente.naam}`;
       toast('Instellingen opgeslagen ✔'); renderSite();
-    } catch (err) { fail(err); }
+    } catch (err) { pasThemaToe(me.gemeente); fail(err); }
   };
 }
 
@@ -321,10 +422,19 @@ async function kopieer(tekst) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-tabgo],[data-open],[data-act],[data-reinvite],[data-toggle],[data-bopen],[data-bact],[data-bfilter]');
+  const t = e.target.closest('[data-fase],[data-fb],[data-tabgo],[data-open],[data-act],[data-reinvite],[data-toggle],[data-bopen],[data-bact],[data-bfilter]');
   if (!t) return;
   try {
-    if (t.dataset.tabgo) { tab = t.dataset.tabgo; openId = null; openBericht = null; renderTabs(); renderTab(); }
+    if (t.dataset.fase) {
+      const p = projects.find((x) => x.id === openId);
+      if (t.dataset.fase === 'nieuw') { const laatste = fasen.at(-1); fasen.push({ titel: '', start: laatste ? laatste.einde : '', einde: laatste ? laatste.einde : '', hinder: 'geen', omschrijving: '' }); tekenFases(p); }
+      else if (t.dataset.fase === 'weg') { fasen.splice(Number(t.dataset.i), 1); tekenFases(p); }
+      else if (t.dataset.fase === 'opslaan') {
+        const upd = await api(`/admin/projects/${encodeURIComponent(openId)}/fases`, { method: 'PUT', body: { fases: fasen } });
+        projects = projects.map((x) => (x.id === upd.id ? upd : x)); fasen = upd.fases.map((f) => ({ ...f })); tekenFases(upd); toast('Planning opgeslagen ✔');
+      }
+    } else if (t.dataset.fb) { kopieer($('#fb-tekst').value); }
+    else if (t.dataset.tabgo) { tab = t.dataset.tabgo; openId = null; openBericht = null; renderTabs(); renderTab(); }
     else if (t.dataset.open) { openId = t.dataset.open; renderWerven(); }
     else if (t.dataset.bopen) { openBericht = t.dataset.bopen; renderBerichten(); }
     else if (t.dataset.bfilter) { berichtFilter = t.dataset.bfilter; renderBerichten(); }
@@ -343,7 +453,7 @@ document.addEventListener('click', async (e) => {
     }
     else if (t.dataset.reinvite) {
       const r = await api(`/admin/users/${encodeURIComponent(t.dataset.reinvite)}/uitnodiging`, { method: 'POST', body: {} });
-      laatsteLink = r.uitnodigingsLink; renderTeam();
+      laatsteLink = r.uitnodigingsLink; renderTeam(); toast(r.mailVerstuurd ? 'Nieuwe uitnodiging gemaild ✔' : 'Nieuwe link gemaakt');
     } else if (t.dataset.toggle) {
       await api(`/admin/users/${encodeURIComponent(t.dataset.toggle)}`, { method: 'PATCH', body: { actief: t.dataset.actief !== 'true' } });
       users = await api('/admin/users'); renderTeam();

@@ -12,7 +12,7 @@
 </head>
 <body>
   <header class="top">
-    <h1 id="titel">🚧 Wegenwerken</h1>
+    <h1><img id="logo" class="logo hidden" alt=""><span id="titel">🚧 Wegenwerken</span></h1>
     <a href="/beheer">Beheer</a>
   </header>
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
@@ -32,6 +32,21 @@
     <section id="tab-kaart" class="hidden">
       <div class="legend" id="legend"></div>
       <div id="map-k" class="map tall"></div>
+    </section>
+
+    <section id="tab-agenda" class="hidden">
+      <h2 style="margin:4px 0 10px">📅 Agenda & planning</h2>
+      <div class="seg twee" role="radiogroup" aria-label="Weergave">
+        <label><input type="radio" name="ag-weergave" value="lijst" checked><span>📋 Lijst</span></label>
+        <label><input type="radio" name="ag-weergave" value="tijdlijn"><span>📊 Tijdlijn</span></label>
+      </div>
+      <label class="check" style="margin:0 0 12px"><input type="checkbox" id="ag-mijn"> Toon enkel werken op mijn routes en in mijn buurt</label>
+      <div id="agenda-inhoud"></div>
+      <div class="card"><h3>📲 Zet de planning in je eigen agenda</h3>
+        <p class="muted">Abonneer je op de agenda van de gemeente. Wijzigingen in de planning komen automatisch mee.</p>
+        <p><a class="btn" id="ag-abonneer" href="#">Abonneren (Apple, Outlook)</a>
+        <a class="ghost btn-link" id="ag-google" target="_blank" rel="noopener" href="#">Google Agenda</a>
+        <a class="ghost btn-link" id="ag-ics" href="#">.ics downloaden</a></p></div>
     </section>
 
     <section id="tab-plekken" class="hidden">
@@ -97,6 +112,10 @@
 
       <h2 style="margin:22px 0 10px">📬 Mijn berichten</h2>
       <div id="mijn-berichten"><p class="muted">Je hebt nog geen berichten gestuurd.</p></div>
+      <details class="card" id="herstel-box"><summary><strong>Gesprekken kwijt? Op een nieuw toestel?</strong></summary>
+        <p class="muted">Gaf je een e-mailadres op bij je vraag? Dan sturen we daar een link naar om je gesprekken op dit toestel terug te vinden. Je hebt geen wachtwoord of account nodig.</p>
+        <form id="herstel-form" novalidate><div class="row"><input id="h-mail" type="email" placeholder="je@e-mail.be" aria-label="E-mailadres" maxlength="120"><button class="primary" style="flex:0 0 auto">Stuur link</button></div></form>
+        <p id="h-uitleg" class="hint hidden"></p></details>
 
       <h2 style="margin:22px 0 10px">📚 Veelgestelde vragen</h2>
       <div id="faq"></div>
@@ -107,6 +126,7 @@
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="vandaag" aria-selected="true"><span class="ic">🚦</span>Vandaag</button>
     <button role="tab" data-tab="kaart" aria-selected="false"><span class="ic">🗺️</span>Kaart</button>
+    <button role="tab" data-tab="agenda" aria-selected="false"><span class="ic">📅</span>Agenda</button>
     <button role="tab" data-tab="plekken" aria-selected="false"><span class="ic">📍</span>Mijn plekken</button>
     <button role="tab" data-tab="vragen" aria-selected="false"><span class="ic">💬<i class="dot hidden" id="vragen-dot"></i></span>Vragen</button>
   </nav>

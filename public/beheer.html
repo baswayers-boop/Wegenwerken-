@@ -11,7 +11,7 @@
 </head>
 <body>
   <header class="top">
-    <h1 id="titel">🦺 Wegenwerken beheer</h1>
+    <h1><img id="logo" class="logo hidden" alt=""><span id="titel">🦺 Wegenwerken beheer</span></h1>
     <span><span id="wie"></span> <button class="linklike hidden" id="logout">Afmelden</button></span>
   </header>
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
@@ -24,7 +24,29 @@
         <label for="l-pw">Wachtwoord</label><input id="l-pw" type="password" autocomplete="current-password" required>
         <p><button class="primary big" type="submit">Aanmelden</button></p>
       </form>
+      <p><a href="#" id="naar-vergeten">Wachtwoord vergeten?</a></p>
       <p class="muted">Nog geen toegang? Vraag je gemeente om je uit te nodigen.</p>
+    </section>
+
+    <section id="v-vergeten" class="card hidden">
+      <h2>Wachtwoord vergeten</h2>
+      <p class="muted">Vul het e-mailadres van je account in. Als het bij een account hoort, krijg je een link om een nieuw wachtwoord te kiezen.</p>
+      <form id="vergeten-form">
+        <label for="v-mail">E-mail</label><input id="v-mail" type="email" autocomplete="username" required>
+        <p><button class="primary big" type="submit">Stuur herstel-link</button></p>
+      </form>
+      <p id="v-klaar" class="hint hidden">Als dit e-mailadres bij een account hoort, staat er binnen enkele minuten een mail klaar. Controleer ook je spam. De link is 1 uur geldig.</p>
+      <p><a href="#" id="terug-login">← Terug naar aanmelden</a></p>
+    </section>
+
+    <section id="v-reset" class="card hidden">
+      <h2>Nieuw wachtwoord kiezen</h2>
+      <p id="r-tekst" class="muted"></p>
+      <form id="reset-form">
+        <label for="r-pw">Nieuw wachtwoord (min. 10 tekens)</label>
+        <input id="r-pw" type="password" autocomplete="new-password" minlength="10" required>
+        <p><button class="primary big" type="submit">Wachtwoord opslaan</button></p>
+      </form>
     </section>
 
     <section id="v-invite" class="card hidden">

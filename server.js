@@ -13,6 +13,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const auth = require('./lib/auth');
 const { loadDb, newInvite, rid } = require('./lib/store');
+const { createMailer } = require('./lib/mail');
+const zlib = require('node:zlib');
 
 const STATUSSEN = ['gepland', 'actief', 'hinder', 'afgesloten', 'afgerond'];
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -23,13 +25,13 @@ const MIME = {
 };
 const CSP_BASE =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-  "img-src 'self' data: https://*.tile.openstreetmap.org; " +
+  "img-src 'self' data: https:; " +
   "connect-src 'self' https://nominatim.openstreetmap.org https://router.project-osrm.org; " +
   "base-uri 'none'; form-action 'self'; object-src 'none'";
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = false, trustProxy = false, retentionDays = 365 }) {
+function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = false, trustProxy = false, retentionDays = 365, mailer = createMailer() }) {
   const { db, save } = loadDb(dataFile, { demo });
   const limiter = auth.createLimiter();
   const streams = new Map(); // gemeenteId -> Set<res>
@@ -70,6 +72,18 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     }
     return g;
   };
+  const HINDER = ['geen', 'hinder', 'afgesloten'];
+  const fasesVal = (f) => {
+    if (!Array.isArray(f) || f.length > 30) throw httpError(400, 'Planning: maximaal 30 fases');
+    return f.map((x) => {
+      const start = datum(x.start), einde = datum(x.einde);
+      if (!start || !einde) throw httpError(400, 'Elke fase heeft een start- en einddatum nodig');
+      if (start > einde) throw httpError(400, 'Een fase kan niet eindigen voor ze begint');
+      if (!HINDER.includes(x.hinder || 'geen')) throw httpError(400, 'Ongeldige hinder');
+      return { id: rid('f'), titel: tekst(x.titel, 80, { verplicht: true, label: 'Titel van de fase' }), start, einde,
+        omschrijving: tekst(x.omschrijving, 300), hinder: x.hinder || 'geen' };
+    }).sort((a, b) => a.start.localeCompare(b.start));
+  };
   const email = (v) => {
     const s = tekst(v, 120, { verplicht: true, label: 'E-mail' }).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw httpError(400, 'Ongeldig e-mailadres');
@@ -96,7 +110,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   const publicView = (p) => ({
     id: p.id, naam: p.naam, straat: p.straat, beschrijving: p.beschrijving,
     geometrie: p.geometrie, start: p.start, einde: p.einde, huidig: huidig(p),
-    faq: faqVan(p.gemeenteId, p.id),
+    faq: faqVan(p.gemeenteId, p.id), fases: p.fases || [],
   });
   const adminView = (p) => ({
     ...publicView(p), toegang: p.toegang,
@@ -108,6 +122,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   });
   const gemeenteView = (g) => ({
     slug: g.slug, naam: g.naam, land: g.land, centrum: g.centrum, zoom: g.zoom, kleur: g.kleur, websites: g.websites,
+    accent: g.accent || '#f5b400', lettertype: g.lettertype || 'systeem', radius: g.radius || 'rond', logoUrl: g.logoUrl || '',
   });
 
   function broadcast(gemeenteId, event, data) {
@@ -254,7 +269,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       naam: tekst(b.naam, 120, { verplicht: true, label: 'Naam' }), straat: tekst(b.straat, 120),
       beschrijving: tekst(b.beschrijving, 1000), geometrie: geometrie(b.geometrie),
       start: datum(b.start), einde: datum(b.einde),
-      toegang: b.toegang ? toegangIds(u, b.toegang) : [], updates: [],
+      toegang: b.toegang ? toegangIds(u, b.toegang) : [], updates: [], fases: b.fases ? fasesVal(b.fases) : [],
     };
     db.projects.push(p); save();
     broadcast(u.gemeenteId, 'project', { id: p.id });
@@ -320,7 +335,9 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       rol, eigenaar: false, actief: true, hash: null, salt: null, inviteHash: inv.hash, inviteExpires: inv.expires,
     };
     db.users.push(nieuw); save();
-    send(ctx.res, 201, { user: userView(nieuw), uitnodigingsLink: `${baseUrl(ctx.req)}/beheer?uitnodiging=${inv.token}` });
+    const link = `${baseUrl(ctx.req)}/beheer?uitnodiging=${inv.token}`;
+    mailUitnodiging(nieuw, link);
+    send(ctx.res, 201, { user: userView(nieuw), uitnodigingsLink: link, mailVerstuurd: mailer.live });
   });
   route('POST', '/api/admin/users/:id/uitnodiging', (ctx) => {
     const u = needGemeente(ctx);
@@ -328,7 +345,9 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     if (!t) throw httpError(404, 'Gebruiker niet gevonden');
     const inv = newInvite();
     Object.assign(t, { inviteHash: inv.hash, inviteExpires: inv.expires }); save();
-    send(ctx.res, 200, { uitnodigingsLink: `${baseUrl(ctx.req)}/beheer?uitnodiging=${inv.token}` });
+    const link = `${baseUrl(ctx.req)}/beheer?uitnodiging=${inv.token}`;
+    mailUitnodiging(t, link);
+    send(ctx.res, 200, { uitnodigingsLink: link, mailVerstuurd: mailer.live });
   });
   route('PATCH', '/api/admin/users/:id', async (ctx) => {
     const u = needGemeente(ctx);
@@ -364,12 +383,172 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
         } catch { throw httpError(400, `Ongeldige website: ${String(w).slice(0, 60)} (gebruik https://…)`); }
       }))];
     }
+    if ('accent' in b) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(b.accent)) throw httpError(400, 'Accentkleur: #rrggbb');
+      g.accent = b.accent;
+    }
+    if ('lettertype' in b) {
+      if (!['systeem', 'serif', 'afgerond'].includes(b.lettertype)) throw httpError(400, 'Ongeldig lettertype');
+      g.lettertype = b.lettertype;
+    }
+    if ('radius' in b) {
+      if (!['rond', 'strak'].includes(b.radius)) throw httpError(400, 'Ongeldige hoekstijl');
+      g.radius = b.radius;
+    }
+    if ('logoUrl' in b) {
+      if (b.logoUrl === '') g.logoUrl = '';
+      else {
+        let u; try { u = new URL(String(b.logoUrl)); } catch { throw httpError(400, 'Ongeldige logo-URL'); }
+        if (u.protocol !== 'https:' || String(b.logoUrl).length > 300) throw httpError(400, 'Logo: een https-link (max 300 tekens)');
+        g.logoUrl = u.href;
+      }
+    }
     if ('centrum' in b) {
       if (!Array.isArray(b.centrum) || b.centrum.length !== 2 || !b.centrum.every(Number.isFinite)) throw httpError(400, 'Ongeldig centrum');
       g.centrum = b.centrum;
     }
     save();
     send(ctx.res, 200, gemeenteView(g));
+  });
+
+  // -- planning (fases) --
+  route('PUT', '/api/admin/projects/:id/fases', async (ctx) => {
+    const u = needUser(ctx);
+    const p = findProject(u, ctx.params.id);
+    if (!toegankelijk(u, p)) throw httpError(403, 'Je hebt geen toegang tot deze werf');
+    const b = await readJson(ctx.req);
+    p.fases = fasesVal(b.fases); save();
+    broadcast(u.gemeenteId, 'project', { id: p.id });
+    send(ctx.res, 200, adminView(p));
+  });
+
+  // -- agenda-feed (.ics) om te abonneren in Google/Apple/Outlook --
+  const icsEsc = (t) => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const icsFold = (line) => {
+    const out = []; let cur = ''; let bytes = 0;
+    for (const ch of line) {
+      const n = Buffer.byteLength(ch);
+      if (bytes + n > (out.length ? 74 : 75)) { out.push(cur); cur = ''; bytes = 0; }
+      cur += ch; bytes += n;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  };
+  const ymd = (d) => d.replace(/-/g, '');
+  const dagNa = (d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+  function agendaIcs(g, projecten, base) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Wegenwerken Interface//NL', 'CALSCALE:GREGORIAN',
+      `X-WR-CALNAME:${icsEsc('Wegenwerken ' + g.naam)}`];
+    for (const p of projecten) {
+      const items = (p.fases || []).length
+        ? p.fases.map((f) => ({ id: f.id, titel: `${p.naam}: ${f.titel}`, start: f.start, einde: f.einde, tekst: f.omschrijving, hinder: f.hinder }))
+        : (p.start && p.einde ? [{ id: 'w', titel: p.naam, start: p.start, einde: p.einde, tekst: p.beschrijving, hinder: 'geen' }] : []);
+      for (const it of items) {
+        const icoon = it.hinder === 'afgesloten' ? '⛔' : it.hinder === 'hinder' ? '⚠️' : '🚧';
+        const beschr = [it.tekst, it.hinder !== 'geen' ? `Verwachte impact: ${it.hinder}` : '', `Actuele status: ${base}/g/${g.slug}?werf=${p.id}`].filter(Boolean).join('\n');
+        lines.push('BEGIN:VEVENT', `UID:${p.id}-${it.id}@wegenwerken`, `DTSTAMP:${stamp}`,
+          `DTSTART;VALUE=DATE:${ymd(it.start)}`, `DTEND;VALUE=DATE:${ymd(dagNa(it.einde))}`,
+          `SUMMARY:${icsEsc(icoon + ' ' + it.titel)}`, `DESCRIPTION:${icsEsc(beschr)}`,
+          p.straat ? `LOCATION:${icsEsc(p.straat)}` : null, 'TRANSP:TRANSPARENT', 'END:VEVENT');
+      }
+    }
+    lines.push('END:VCALENDAR');
+    return lines.filter(Boolean).map(icsFold).join('\r\n') + '\r\n';
+  }
+  route('GET', '/api/g/:slug/agenda.ics', ({ req, res, params, url }) => {
+    const g = gemeenteOr404(params.slug);
+    let lijst = db.projects.filter((p) => p.gemeenteId === g.id);
+    const werf = url.searchParams.get('werf');
+    if (werf) lijst = lijst.filter((p) => p.id === werf);
+    res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'public, max-age=300',
+      'content-disposition': 'inline; filename="wegenwerken.ics"' });
+    res.end(agendaIcs(g, lijst, baseUrl(req)));
+  });
+
+  // -- wachtwoord vergeten (gemeente & aannemer) --
+  const resetLimiter = auth.createLimiter(5, 3600e3);
+  const logMailFout = (e) => console.error('Mail verzenden mislukt:', e.message);
+  const mailKop = (g) => `${g.naam} – Wegenwerken`;
+  function mailUitnodiging(u, link) {
+    const g = gemeenteOf(u);
+    mailer.send({ to: u.email, subject: `Uitnodiging ${mailKop(g)}`,
+      text: `Dag ${u.naam},\n\n${g.naam} nodigt je uit voor het beheer van wegenwerken (${u.rol === 'gemeente' ? 'gemeente' : 'aannemer'}).\nKies hier je wachtwoord (7 dagen geldig, eenmalig):\n${link}\n\nVerwachtte je dit niet? Dan kan je deze mail negeren.\n` }).catch(logMailFout);
+  }
+  route('POST', '/api/auth/vergeten', async (ctx) => {
+    const b = await readJson(ctx.req);
+    const mail = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const ok = () => send(ctx.res, 200, { ok: true }); // altijd hetzelfde antwoord: geen account-enumeratie
+    if (mail.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return ok();
+    const kIp = 'ip|' + clientIp(ctx.req), kMail = 'm|' + mail;
+    if (resetLimiter.blocked(kIp) || resetLimiter.blocked(kMail)) return ok();
+    resetLimiter.fail(kIp); resetLimiter.fail(kMail);
+    const u = db.users.find((x) => x.email === mail && x.actief);
+    if (u) {
+      const t = newInvite();
+      if (u.hash) {
+        Object.assign(u, { resetHash: t.hash, resetExpires: Date.now() + 3600e3 }); save();
+        const g = gemeenteOf(u);
+        mailer.send({ to: u.email, subject: `Wachtwoord opnieuw instellen – ${mailKop(g)}`,
+          text: `Dag ${u.naam},\n\nJe vroeg om je wachtwoord opnieuw in te stellen. Via deze link kies je een nieuw wachtwoord (1 uur geldig, eenmalig):\n${baseUrl(ctx.req)}/beheer?reset=${t.token}\n\nJe hebt dit niet gevraagd? Negeer deze mail; je wachtwoord blijft ongewijzigd.\n` }).catch(logMailFout);
+      } else { // uitnodiging nog niet geaccepteerd: stuur een nieuwe uitnodiging
+        Object.assign(u, { inviteHash: t.hash, inviteExpires: t.expires }); save();
+        mailUitnodiging(u, `${baseUrl(ctx.req)}/beheer?uitnodiging=${t.token}`);
+      }
+    }
+    ok();
+  });
+  const resetUser = (token) => { const h = auth.sha(token); return db.users.find((u) => u.resetHash === h && u.resetExpires > Date.now() && u.actief); };
+  route('GET', '/api/auth/reset/:token', ({ res, params }) => {
+    const u = resetUser(params.token);
+    if (!u) throw httpError(404, 'Link ongeldig of verlopen');
+    send(res, 200, { email: u.email });
+  });
+  route('POST', '/api/auth/reset/:token', async (ctx) => {
+    const u = resetUser(ctx.params.token);
+    if (!u) throw httpError(404, 'Link ongeldig of verlopen');
+    const b = await readJson(ctx.req);
+    Object.assign(u, auth.hashPassword(wachtwoord(b.password)), { resetHash: null, resetExpires: null });
+    endSessions(u.id); save(); // overal afgemeld
+    mailer.send({ to: u.email, subject: `Je wachtwoord is gewijzigd – ${mailKop(gemeenteOf(u))}`,
+      text: `Dag ${u.naam},\n\nJe wachtwoord is zonet gewijzigd en je bent overal afgemeld. Was jij dit niet? Neem dan meteen contact op met je gemeente.\n` }).catch(logMailFout);
+    send(ctx.res, 200, { ok: true });
+  });
+
+  // -- inwoners: gesprekken terugvinden op een nieuw toestel (enkel als ze een e-mail opgaven) --
+  const herstelLimiter = auth.createLimiter(5, 3600e3);
+  route('POST', '/api/g/:slug/berichten/herstel', async (ctx) => {
+    const g = gemeenteOr404(ctx.params.slug);
+    const b = await readJson(ctx.req);
+    const mail = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+    const ok = () => send(ctx.res, 200, { ok: true });
+    if (mail.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return ok();
+    const kIp = 'ip|' + clientIp(ctx.req), kMail = 'm|' + mail;
+    if (herstelLimiter.blocked(kIp) || herstelLimiter.blocked(kMail)) return ok();
+    herstelLimiter.fail(kIp); herstelLimiter.fail(kMail);
+    const eigen = db.berichten.filter((t) => t.gemeenteId === g.id && t.email === mail);
+    if (eigen.length) {
+      const t = newInvite();
+      for (const x of eigen) Object.assign(x, { herstelHash: t.hash, herstelExpires: Date.now() + 3600e3 });
+      save();
+      mailer.send({ to: mail, subject: `Je berichten terugvinden – ${mailKop(g)}`,
+        text: `Dag,\n\nJe vroeg om je berichten aan ${g.naam} (${eigen.length}) terug te vinden op een nieuw toestel. Open deze link op dat toestel (1 uur geldig, eenmalig):\n${baseUrl(ctx.req)}/g/${g.slug}?herstel=${t.token}\n\nJe hebt dit niet gevraagd? Negeer deze mail.\n` }).catch(logMailFout);
+    }
+    ok();
+  });
+  route('POST', '/api/g/:slug/berichten/herstel/:token', async (ctx) => {
+    const g = gemeenteOr404(ctx.params.slug);
+    const h = auth.sha(ctx.params.token);
+    const lijst = db.berichten.filter((t) => t.gemeenteId === g.id && t.herstelHash === h && t.herstelExpires > Date.now());
+    if (!lijst.length) throw httpError(404, 'Link ongeldig of verlopen');
+    const uit = lijst.slice(0, 50).map((t) => {
+      const token = auth.newToken();
+      (t.extraTokenHashes ||= []).push(auth.sha(token)); // andere toestellen blijven werken
+      t.herstelHash = null; t.herstelExpires = null;
+      return { id: t.id, token };
+    });
+    save();
+    send(ctx.res, 200, { berichten: uit });
   });
 
   // -- berichten: vragen & feedback van inwoners --
@@ -381,8 +560,11 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
 
   const gemeenteOr404 = (slug) => { const g = gemeenteBySlug(slug); if (!g) throw httpError(404, 'Gemeente niet gevonden'); return g; };
   const tokenOk = (t, token) => {
-    const a = Buffer.from(auth.sha(token)), b = Buffer.from(t.tokenHash);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+    const a = Buffer.from(auth.sha(token));
+    return [t.tokenHash, ...(t.extraTokenHashes || [])].some((h) => {
+      const b = Buffer.from(h);
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    });
   };
   function residentTicket(g, id, req) {
     const t = db.berichten.find((x) => x.id === id && x.gemeenteId === g.id);
@@ -529,7 +711,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     const oud = (t) => t.status === 'gesloten' && Date.parse(t.bijgewerkt) < grens;
     const voor = db.berichten.length;
     for (const t of db.berichten.filter(oud)) {
-      if (t.publiek) Object.assign(t, { berichten: [], naam: '', email: '', tokenHash: auth.sha(auth.newToken()) });
+      if (t.publiek) Object.assign(t, { berichten: [], naam: '', email: '', tokenHash: auth.sha(auth.newToken()), extraTokenHashes: [], herstelHash: null });
     }
     db.berichten = db.berichten.filter((t) => !(oud(t) && !t.publiek));
     if (db.berichten.length !== voor) save();
@@ -564,6 +746,64 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     });
   }
 
+  // ---------- deelpagina's voor Facebook & co (Open Graph) ----------
+  const crcTabel = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTabel[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const pngChunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ogKleur = { gepland: [107, 114, 128], actief: [37, 99, 235], hinder: [217, 119, 6], afgesloten: [220, 38, 38], afgerond: [22, 163, 74] };
+  const ogCache = new Map();
+  function ogPng(status) { // 1200x630 statuskleur met waarschuwingsstrepen en uitroepteken (geen lettertypes nodig)
+    if (ogCache.has(status)) return ogCache.get(status);
+    const [W, H] = [1200, 630], c = ogKleur[status] || ogKleur.gepland, raw = Buffer.alloc((W * 3 + 1) * H);
+    for (let y = 0; y < H; y++) {
+      raw[y * (W * 3 + 1)] = 0;
+      for (let x = 0; x < W; x++) {
+        let px = c;
+        if (y < 56 || y > H - 57) px = ((x + y) >> 6) & 1 ? [245, 180, 0] : [20, 32, 43];
+        else {
+          const d = Math.hypot(x - 600, y - 315);
+          if (d < 170) {
+            px = [255, 255, 255];
+            if (status !== 'afgerond' && status !== 'gepland' && status !== 'actief') {
+              if (Math.abs(x - 600) < 18 && y > 235 && y < 340) px = c;
+              if (Math.hypot(x - 600, y - 380) < 20) px = c;
+            }
+          }
+        }
+        const o = y * (W * 3 + 1) + 1 + x * 3; raw[o] = px[0]; raw[o + 1] = px[1]; raw[o + 2] = px[2];
+      }
+    }
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+    const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', ihdr), pngChunk('IDAT', zlib.deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
+    ogCache.set(status, png);
+    return png;
+  }
+  const html = (t) => String(t ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const ICOON = { gepland: '🗓️', actief: '🚧', hinder: '⚠️', afgesloten: '⛔', afgerond: '✅' };
+  const LABEL = { gepland: 'Gepland', actief: 'Werken bezig', hinder: 'Hinder', afgesloten: 'Afgesloten', afgerond: 'Klaar' };
+  function deelPagina(req, res, slug, id) {
+    const g = gemeenteBySlug(slug);
+    const p = g && db.projects.find((x) => x.id === id && x.gemeenteId === g.id);
+    if (!p) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('Niet gevonden'); }
+    const h = huidig(p), base = baseUrl(req);
+    const titel = `${ICOON[h.status]} ${LABEL[h.status]}: ${p.naam} (${g.naam})`;
+    const omschr = [h.bericht || p.beschrijving, h.omleiding && `Omleiding: ${h.omleiding}`, h.vertragingMin && `± ${h.vertragingMin} min extra`].filter(Boolean).join(' · ').slice(0, 280);
+    const doel = `${base}/g/${g.slug}?werf=${encodeURIComponent(p.id)}`;
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' });
+    res.end(`<!doctype html><html lang="nl-BE"><head><meta charset="utf-8"><title>${html(titel)}</title>
+<meta property="og:type" content="article"><meta property="og:site_name" content="${html('Wegenwerken ' + g.naam)}">
+<meta property="og:title" content="${html(titel)}"><meta property="og:description" content="${html(omschr)}">
+<meta property="og:url" content="${html(`${base}/w/${g.slug}/${p.id}`)}"><meta property="og:image" content="${html(`${base}/og/${h.status}.png`)}">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0;url=${html(doel)}"></head><body><p><a href="${html(doel)}">Bekijk de actuele status van ${html(p.naam)}</a></p></body></html>`);
+  }
+
   // ---------- server ----------
   const server = http.createServer(async (req, res) => {
     try {
@@ -583,6 +823,10 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw httpError(405, 'Methode niet toegestaan');
+      const w = url.pathname.match(/^\/w\/([a-z0-9-]+)\/([A-Za-z0-9-]+)$/);
+      if (w) return deelPagina(req, res, w[1], w[2]);
+      const og = url.pathname.match(/^\/og\/(gepland|actief|hinder|afgesloten|afgerond)\.png$/);
+      if (og) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' }); return res.end(ogPng(og[1])); }
       serveStatic(req, res, url);
     } catch (e) {
       if (res.headersSent) return res.end();

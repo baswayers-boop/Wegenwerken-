@@ -206,7 +206,7 @@ test('CIFS-feed bevat enkel volledige afsluitingen', async () => {
   const feed = (await anon.call('/api/g/demo/cifs')).json;
   assert.equal(feed.incidents.length, 1);
   assert.equal(feed.incidents[0].type, 'ROAD_CLOSED');
-  assert.match(feed.incidents[0].polyline, /^51\.\d+ 4\.\d+ /);
+  assert.match(feed.incidents[0].polyline, /^50\.\d+ 4\.\d+ /);
 });
 
 test('statische bestanden: geen pad-traversal, geen interne bestanden', async () => {

@@ -91,3 +91,127 @@ async function zoekAdres({ postcode, straat, nr, land = 'be' }) {
   if (!r.length) return null;
   return { lat: +r[0].lat, lng: +r[0].lon, exact, tekst: `${straat.trim()} ${nr.trim()}, ${postcode.trim()}`.replace(/\s+,/, ',') };
 }
+
+// ---------- huisstijl (thema) ----------
+// Voorlopige preset op basis van het gemeentewapen van Grimbergen (blauw, goud). GEEN officiële huisstijl:
+// controleer en pas aan met de huisstijlgids van de gemeente (Beheer → Website & instellingen).
+const THEMA_PRESETS = {
+  standaard:  { naam: 'Standaard (blauw)',         kleur: '#0b5cad', accent: '#f5b400', lettertype: 'systeem', radius: 'rond' },
+  grimbergen: { naam: 'Grimbergen (voorlopig)',    kleur: '#1d4f91', accent: '#e2b007', lettertype: 'systeem', radius: 'strak' },
+  warm:       { naam: 'Warm (donkerrood)',         kleur: '#a61e2b', accent: '#f0b429', lettertype: 'afgerond', radius: 'rond' },
+  klassiek:   { naam: 'Klassiek (donkergroen)',    kleur: '#1f5f4a', accent: '#c9a227', lettertype: 'serif', radius: 'strak' },
+};
+const LETTERTYPES = {
+  systeem: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  serif: "Georgia, 'Times New Roman', serif",
+  afgerond: "ui-rounded, 'Nunito', 'Segoe UI', system-ui, sans-serif",
+};
+function pasThemaToe(cfg) {
+  const r = document.documentElement.style;
+  r.setProperty('--brand', cfg.kleur);
+  r.setProperty('--accent', cfg.accent || '#f5b400');
+  r.setProperty('--radius', cfg.radius === 'strak' ? '6px' : '18px');
+  r.setProperty('--font', LETTERTYPES[cfg.lettertype] || LETTERTYPES.systeem);
+  const logo = document.getElementById('logo');
+  if (logo) {
+    logo.alt = cfg.naam ? `Logo ${cfg.naam}` : '';
+    if (cfg.logoUrl) { logo.src = cfg.logoUrl; logo.classList.remove('hidden'); logo.onerror = () => logo.classList.add('hidden'); }
+    else logo.classList.add('hidden');
+  }
+}
+
+// ---------- agenda & timeline ----------
+const HINDER = {
+  geen:       { label: 'Geen hinder',      kleur: '#64748b', icoon: '🚧' },
+  hinder:     { label: 'Hinder',           kleur: '#d97706', icoon: '⚠️' },
+  afgesloten: { label: 'Afgesloten',       kleur: '#dc2626', icoon: '⛔' },
+};
+const DAG = 864e5;
+const vandaagIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const dagenTussen = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAG);
+const kortDatum = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('nl-BE', { day: 'numeric', month: 'short' });
+function dagLabel(iso) {
+  const n = dagenTussen(vandaagIso(), iso);
+  if (n === 0) return 'Vandaag';
+  if (n === 1) return 'Morgen';
+  return new Date(iso + 'T12:00:00').toLocaleDateString('nl-BE', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+// Fases van een werf; zonder planning valt het terug op de start- en einddatum van de werf.
+const fasesVan = (p) => (p.fases && p.fases.length) ? p.fases
+  : (p.start && p.einde ? [{ id: 'w', titel: p.naam, start: p.start, einde: p.einde, hinder: 'geen', omschrijving: '' }] : []);
+const faseNu = (p, dag = vandaagIso()) => fasesVan(p).find((f) => f.start <= dag && dag <= f.einde);
+const faseVolgende = (p, dag = vandaagIso()) => fasesVan(p).find((f) => f.start > dag);
+
+// Chronologische gebeurtenissen (start/einde van fases) vanaf vandaag.
+function agendaItems(projecten, { dagen = 120, dag = vandaagIso() } = {}) {
+  const tot = new Date(Date.parse(dag) + dagen * DAG).toISOString().slice(0, 10);
+  const items = [];
+  for (const p of projecten.filter((x) => x.huidig.status !== 'afgerond')) {
+    for (const f of fasesVan(p)) {
+      const lopend = f.start <= dag && dag <= f.einde;
+      if (f.start >= dag && f.start <= tot) items.push({ datum: f.start, soort: 'start', p, f });
+      else if (lopend) items.push({ datum: dag, soort: 'bezig', p, f });
+      if (f.einde >= dag && f.einde <= tot && f.start !== f.einde) items.push({ datum: f.einde, soort: 'einde', p, f });
+    }
+  }
+  const volgorde = { bezig: 0, start: 1, einde: 2 };
+  return items.sort((a, b) => a.datum.localeCompare(b.datum) || volgorde[a.soort] - volgorde[b.soort] || a.p.naam.localeCompare(b.p.naam));
+}
+
+function agendaHtml(items) {
+  if (!items.length) return '<div class="card"><p class="muted">Geen geplande werken in de komende maanden.</p></div>';
+  const groepen = new Map();
+  for (const it of items) { if (!groepen.has(it.datum)) groepen.set(it.datum, []); groepen.get(it.datum).push(it); }
+  return [...groepen].map(([datum, lijst]) => `<section class="agenda-dag">
+    <h3 class="agenda-kop${datum === vandaagIso() ? ' vandaag' : ''}">${esc(dagLabel(datum))}</h3>
+    ${lijst.map((it) => {
+      const h = HINDER[it.f.hinder] || HINDER.geen;
+      const werkwoord = it.soort === 'start' ? 'Start' : it.soort === 'einde' ? 'Einde' : 'Bezig';
+      return `<div class="agenda-item" style="--c:${h.kleur}"><div class="ic">${it.soort === 'einde' ? '🏁' : h.icoon}</div><div>
+        <strong>${werkwoord}: ${esc(it.f.titel)}</strong>
+        <div class="muted">${esc(it.p.naam)}${it.soort === 'bezig' ? ' · tot ' + esc(kortDatum(it.f.einde)) : ''}</div>
+        ${it.f.omschrijving ? `<div class="muted">${esc(it.f.omschrijving)}</div>` : ''}
+        ${it.f.hinder !== 'geen' ? `<span class="badge" style="--c:${h.kleur}">${h.icoon} ${esc(h.label)}</span>` : ''}</div></div>`;
+    }).join('')}</section>`).join('');
+}
+
+// Tijdlijn (Gantt) in gewone HTML/CSS: per werf een balk per fase, met een "vandaag"-lijn.
+function tijdlijnHtml(projecten, { dag = vandaagIso() } = {}) {
+  const lijst = projecten.filter((p) => p.huidig.status !== 'afgerond' && fasesVan(p).length);
+  if (!lijst.length) return '<div class="card"><p class="muted">Geen geplande werken.</p></div>';
+  const alle = lijst.flatMap(fasesVan);
+  const plus = (iso, n) => new Date(Date.parse(iso) + n * DAG).toISOString().slice(0, 10);
+  const min = alle.map((f) => f.start).sort()[0], max = alle.map((f) => f.einde).sort().at(-1);
+  let van = min < plus(dag, -14) ? plus(dag, -14) : min;   // hoogstens 14 dagen terug
+  if (van > dag) van = dag;                                  // "vandaag" moet in beeld zijn
+  let tot = max > plus(dag, 150) ? plus(dag, 150) : max;     // hoogstens 150 dagen vooruit
+  if (tot < plus(van, 60)) tot = plus(van, 60);              // minstens 60 dagen breed
+  const span = dagenTussen(van, tot) + 1;
+  const pct = (iso) => Math.max(0, Math.min(100, (dagenTussen(van, iso) / span) * 100));
+  const maanden = [];
+  for (let d = new Date(van + 'T12:00:00'); d <= new Date(tot + 'T12:00:00'); d.setDate(d.getDate() + 1)) {
+    if (d.getDate() === 1) maanden.push({ iso: d.toISOString().slice(0, 10), label: d.toLocaleDateString('nl-BE', { month: 'short' }) });
+  }
+  const vandaagPct = pct(dag);
+  const lijnen = (extra = '') => maanden.map((m) => `<i class="g-maand" style="left:${pct(m.iso)}%"${extra}></i>`).join('');
+  return `<div class="gantt" role="list" aria-label="Tijdlijn van de werven">
+    <div class="g-as" aria-hidden="true">${maanden.map((m) => `<span style="left:${pct(m.iso)}%">${esc(m.label)}</span>`).join('')}</div>
+    ${lijst.map((p) => `<div class="g-rij" role="listitem"><div class="g-naam">${esc(p.naam)}</div>
+      <div class="g-baan">${lijnen()}<i class="g-vandaag" style="left:${vandaagPct}%" title="Vandaag"></i>
+        ${fasesVan(p).filter((f) => f.einde >= van && f.start <= tot).map((f) => {
+          const l = pct(f.start < van ? van : f.start), r = pct(plus(f.einde, 1) > tot ? tot : plus(f.einde, 1));
+          const h = HINDER[f.hinder] || HINDER.geen;
+          return `<span class="g-balk${f.start <= dag && dag <= f.einde ? ' nu' : ''}" style="left:${l}%;width:${Math.max(r - l, 1.2)}%;--c:${h.kleur}"
+            title="${esc(f.titel)}: ${esc(kortDatum(f.start))} – ${esc(kortDatum(f.einde))} (${esc(h.label)})" aria-label="${esc(f.titel)}, ${esc(kortDatum(f.start))} tot ${esc(kortDatum(f.einde))}, ${esc(h.label)}"></span>`;
+        }).join('')}</div></div>`).join('')}
+    <div class="legend" style="margin-top:10px">${Object.values(HINDER).map((h) => `<span class="badge" style="--c:${h.kleur}">${h.icoon} ${h.label}</span>`).join('')}<span class="muted">▏ = vandaag</span></div>
+  </div>`;
+}
+
+const faseSamenvatting = (p) => {
+  const nu = faseNu(p), volgende = faseVolgende(p);
+  const delen = [];
+  if (nu) delen.push(`Nu: <strong>${esc(nu.titel)}</strong> (tot ${esc(kortDatum(nu.einde))})`);
+  if (volgende) delen.push(`Daarna: ${esc(volgende.titel)} (vanaf ${esc(kortDatum(volgende.start))})`);
+  return delen.length ? `<p class="muted">📅 ${delen.join(' · ')}</p>` : '';
+};
