@@ -3,63 +3,45 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wegenwerken – werfleider</title>
+  <title>Wegenwerken – beheer</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="top"><h1>🦺 Werfleider</h1><a href="/">Inwoners-app</a></header>
+  <header class="top">
+    <h1 id="titel">🦺 Wegenwerken beheer</h1>
+    <span><span id="wie"></span> <button class="linklike hidden" id="logout">Afmelden</button></span>
+  </header>
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
 
-  <main style="padding-bottom:32px">
-    <section id="login" class="card">
+  <main style="padding-bottom:40px">
+    <section id="v-login" class="card hidden">
       <h2>Aanmelden</h2>
-      <label for="token">Toegangscode</label>
-      <input id="token" type="password" autocomplete="current-password">
-      <p><button class="primary" id="login-btn">Aanmelden</button></p>
+      <form id="login-form">
+        <label for="l-mail">E-mail</label><input id="l-mail" type="email" autocomplete="username" required>
+        <label for="l-pw">Wachtwoord</label><input id="l-pw" type="password" autocomplete="current-password" required>
+        <p><button class="primary big" type="submit">Aanmelden</button></p>
+      </form>
+      <p class="muted">Nog geen toegang? Vraag je gemeente om je uit te nodigen.</p>
     </section>
 
-    <div id="app" class="hidden">
-      <section class="card">
-        <h2>Dagelijkse status doorgeven</h2>
-        <label for="p-select">Werf</label>
-        <select id="p-select"></select>
-        <div id="p-huidig" class="muted" style="margin:8px 0"></div>
-        <label for="u-status">Status vandaag</label>
-        <select id="u-status"></select>
-        <label for="u-bericht">Wat is de situatie? (zichtbaar voor inwoners)</label>
-        <textarea id="u-bericht" maxlength="600" placeholder="Bv. Rijbaan volledig afgesloten tot 17u wegens asfalteren."></textarea>
-        <label for="u-omleiding">Omleiding (optioneel)</label>
-        <input id="u-omleiding" maxlength="400" placeholder="Bv. Via Leuvensesteenweg">
-        <div class="row">
-          <div><label for="u-vertraging">Extra reistijd (min)</label><input id="u-vertraging" type="number" min="0" max="240" value="0"></div>
-          <div><label for="u-einde">Verwacht einde</label><input id="u-einde" type="date"></div>
-        </div>
-        <label for="u-auteur">Je naam</label>
-        <input id="u-auteur" maxlength="80">
-        <p><button class="primary" id="u-send">Publiceer update</button></p>
-        <h3>Historiek</h3>
-        <ul class="hist" id="hist"></ul>
-      </section>
+    <section id="v-invite" class="card hidden">
+      <h2>Welkom <span id="i-naam"></span></h2>
+      <p id="i-tekst" class="muted"></p>
+      <form id="invite-form">
+        <label for="i-pw">Kies een wachtwoord (min. 10 tekens)</label>
+        <input id="i-pw" type="password" autocomplete="new-password" minlength="10" required>
+        <p><button class="primary big" type="submit">Account activeren</button></p>
+      </form>
+    </section>
 
-      <section class="card">
-        <h2>Nieuwe werf aanmaken</h2>
-        <div class="hint">Tik op de kaart om het getroffen wegdeel te tekenen (minstens 2 punten).</div>
-        <div id="map-new" class="map small"></div>
-        <label for="n-naam">Naam van de werf</label><input id="n-naam" maxlength="120">
-        <label for="n-straat">Straat</label><input id="n-straat" maxlength="120">
-        <label for="n-besch">Beschrijving</label><textarea id="n-besch" maxlength="1000"></textarea>
-        <div class="row">
-          <div><label for="n-start">Start</label><input id="n-start" type="date"></div>
-          <div><label for="n-einde">Einde (gepland)</label><input id="n-einde" type="date"></div>
-        </div>
-        <div class="row" style="margin-top:12px">
-          <button class="ghost" id="n-undo">Laatste punt weg</button>
-          <button class="primary" id="n-save">Werf aanmaken</button>
-        </div>
-      </section>
+    <div id="v-app" class="hidden">
+      <div class="tabs-top" id="tabs-top" role="tablist"></div>
+      <div id="p-werven"></div>
+      <div id="p-team" class="hidden"></div>
+      <div id="p-site" class="hidden"></div>
     </div>
   </main>
 

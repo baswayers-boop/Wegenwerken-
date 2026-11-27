@@ -1,0 +1,11 @@
+{
+  "appId": "be.jouwgemeente.wegenwerken",
+  "appName": "Wegenwerken",
+  "webDir": "../public",
+  "server": {
+    "url": "https://wegenwerken.jouwgemeente.be/g/jouw-slug",
+    "cleartext": false
+  },
+  "ios": { "contentInset": "always" },
+  "android": { "allowMixedContent": false }
+}

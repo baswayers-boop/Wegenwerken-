@@ -1,6 +1,6 @@
 // Eenvoudige service worker: app-shell offline beschikbaar, API altijd live.
-const CACHE = 'wegenwerken-v1';
-const SHELL = ['/', '/styles.css', '/app.js', '/common.js', '/geo.js', '/icon.svg'];
+const CACHE = 'wegenwerken-v2';
+const SHELL = ['/', '/styles.css', '/app.js', '/common.js', '/geo.js', '/icon.svg', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

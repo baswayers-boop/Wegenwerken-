@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wegenwerken</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+  <style>body { background: transparent; } main { padding: 8px 4px; max-width: none; }</style>
+</head>
+<body>
+  <main>
+    <form id="w-form" class="card" novalidate>
+      <h3>🔎 Zijn er werken in jouw straat?</h3>
+      <div class="row">
+        <div style="flex-basis:110px;flex-grow:0"><label for="w-pc">Postcode</label><input id="w-pc" inputmode="numeric" maxlength="7"></div>
+        <div><label for="w-straat">Straatnaam</label><input id="w-straat"></div>
+        <div class="narrow"><label for="w-nr">Nr.</label><input id="w-nr" maxlength="8"></div>
+      </div>
+      <div id="w-fout" class="fout hidden"></div>
+      <p><button class="primary" id="w-zoek" type="submit">Controleer</button></p>
+      <div id="w-antwoord"></div>
+    </form>
+    <div id="w-hero"></div>
+    <div id="w-map" class="map"></div>
+    <div id="w-lijst" class="card"></div>
+    <p class="muted"><a id="w-app" target="_top" rel="noopener">📱 Open de app voor meldingen op jouw route</a></p>
+  </main>
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/geo.js"></script>
+  <script src="/common.js"></script>
+  <script src="/widget.js"></script>
+</body>
+</html>

@@ -12,54 +12,72 @@
 </head>
 <body>
   <header class="top">
-    <h1>🚧 Wegenwerken</h1>
-    <a href="/beheer">Werfleider</a>
+    <h1 id="titel">🚧 Wegenwerken</h1>
+    <a href="/beheer">Beheer</a>
   </header>
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
 
   <main>
     <section id="tab-vandaag">
       <div id="notif-box" class="hint hidden">
-        Wil je een melding als er iets verandert op jouw route?
-        <button class="ghost" id="notif-btn" style="margin-left:8px">Meldingen aanzetten</button>
+        🔔 Wil je een melding zodra er iets verandert op jouw route?
+        <button class="ghost" id="notif-btn" style="margin-top:8px">Meldingen aanzetten</button>
       </div>
-      <div id="vandaag"></div>
+      <div id="hero"></div>
+      <div id="routekaarten" class="route-scroll"></div>
+      <div id="map-v" class="map"></div>
+      <div id="buurt"></div>
     </section>
 
     <section id="tab-kaart" class="hidden">
       <div class="legend" id="legend"></div>
-      <div id="map-all" class="map"></div>
-      <div id="lijst"></div>
+      <div id="map-k" class="map tall"></div>
     </section>
 
-    <section id="tab-routes" class="hidden">
-      <div class="card">
-        <h2>Nieuwe route toevoegen</h2>
-        <div class="hint" id="pick-hint">Tik op de kaart om je <b>vertrekpunt</b> te kiezen.</div>
-        <div id="map-pick" class="map small"></div>
-        <label for="r-naam">Naam</label>
-        <input id="r-naam" placeholder="Bv. Naar het werk" maxlength="40">
+    <section id="tab-plekken" class="hidden">
+      <h2 style="margin:4px 0 10px">📍 Mijn adressen</h2>
+      <div id="plekken-lijst"></div>
+      <form id="adres-form" class="card" novalidate>
+        <h3>Adres toevoegen</h3>
+        <label for="a-label">Wat is dit?</label>
+        <select id="a-label">
+          <option>🏠 Thuis</option><option>🏢 Werk</option><option>🎒 School</option><option>📍 Ander adres</option>
+        </select>
+        <div class="row">
+          <div class="narrow" style="flex-basis:110px"><label for="a-pc">Postcode</label><input id="a-pc" inputmode="numeric" autocomplete="postal-code" maxlength="7" placeholder="2800"></div>
+          <div><label for="a-straat">Straatnaam</label><input id="a-straat" autocomplete="street-address" placeholder="Nekkerspoelstraat"></div>
+          <div class="narrow"><label for="a-nr">Nr.</label><input id="a-nr" maxlength="8" placeholder="40"></div>
+        </div>
+        <div id="a-fout" class="fout hidden"></div>
+        <p><button class="primary big" id="a-zoek" type="submit">🔎 Adres zoeken</button></p>
+        <div id="a-resultaat" class="hidden"></div>
+      </form>
+
+      <h2 style="margin:22px 0 10px">🧭 Mijn routes</h2>
+      <div id="routes-lijst"></div>
+      <form id="route-form" class="card hidden" novalidate>
+        <h3>Route toevoegen</h3>
+        <div class="row">
+          <div><label for="r-van">Van</label><select id="r-van"></select></div>
+          <div><label for="r-naar">Naar</label><select id="r-naar"></select></div>
+        </div>
         <div class="row">
           <div><label for="r-tijd">Vertrektijd</label><input id="r-tijd" type="time" value="07:45"></div>
           <div><label for="r-dagen">Dagen</label>
-            <select id="r-dagen"><option value="werkdagen">Werkdagen</option><option value="alle">Elke dag</option></select>
-          </div>
+            <select id="r-dagen"><option value="werkdagen">Werkdagen</option><option value="alle">Elke dag</option></select></div>
         </div>
-        <div class="row" style="margin-top:12px">
-          <button class="ghost" id="pick-reset">Opnieuw kiezen</button>
-          <button class="primary" id="pick-save" disabled>Route opslaan</button>
-        </div>
-        <p class="muted" id="pick-status"></p>
-      </div>
-      <div id="routes-lijst"></div>
-      <p class="muted">🔒 Je routes blijven op je eigen toestel. De server krijgt nooit je locatie te zien.</p>
+        <div id="r-fout" class="fout hidden"></div>
+        <p><button class="primary big" id="r-save" type="submit">✔ Route opslaan</button></p>
+      </form>
+      <div id="route-hint" class="hint">Voeg minstens twee adressen toe (bv. thuis en werk) om een route te kunnen opslaan.</div>
+      <p class="muted">🔒 Je adressen en routes blijven op dit toestel. Onze server krijgt je locatie nooit te zien.</p>
     </section>
   </main>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="vandaag" aria-selected="true">Vandaag</button>
-    <button role="tab" data-tab="kaart" aria-selected="false">Kaart</button>
-    <button role="tab" data-tab="routes" aria-selected="false">Mijn routes</button>
+    <button role="tab" data-tab="vandaag" aria-selected="true"><span class="ic">🚦</span>Vandaag</button>
+    <button role="tab" data-tab="kaart" aria-selected="false"><span class="ic">🗺️</span>Kaart</button>
+    <button role="tab" data-tab="plekken" aria-selected="false"><span class="ic">📍</span>Mijn plekken</button>
   </nav>
 
   <script src="/vendor/leaflet/leaflet.js"></script>
