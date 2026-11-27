@@ -5,7 +5,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* privémodus */ } },
 };
 
-let cfg, projects = [], slug;
+let cfg, projects = [], slug, algemeneFaq = [];
+let tickets = [];        // [{id, token, gezien, data}] enkel op dit toestel
+const bewaarTickets = () => store.set('wi.v2.msgs.' + slug, tickets.map(({ id, token, gezien }) => ({ id, token, gezien })));
 let data = { plekken: [], routes: [] };
 let seen = {};
 let mapV, mapK, layerV, layerK, pending = null;
@@ -45,6 +47,7 @@ function werfHtml(p) {
       <p>${esc(h.bericht || p.beschrijving)}</p>
       ${h.omleiding ? `<p class="omleiding">${esc(h.omleiding)}</p>` : ''}
       <p class="muted">${h.tijdstip ? 'Update ' + tijdGeleden(h.tijdstip) : 'Start ' + esc(p.start || 'binnenkort')}${p.einde ? ' · tot ± ' + esc(p.einde) : ''}</p>
+      <p><button class="ghost" data-vraag="${esc(p.id)}">💬 Vraag hierover</button></p>
     </div></div>`;
 }
 
@@ -195,6 +198,90 @@ async function routeBewaren(e) {
   renderAll(); showTab('vandaag');
 }
 
+
+// ---------- Vragen & feedback ----------
+const ongelezen = (t) => t.data && t.data.berichten.filter((m) => m.van === 'medewerker').length > t.gezien;
+
+function renderVragen() {
+  const huidig = $('#v-werf').value;
+  $('#v-werf').innerHTML = '<option value="">Algemeen (niet over één werf)</option>' +
+    projects.filter(isLopend).map((p) => `<option value="${esc(p.id)}">${STATUS[p.huidig.status].icoon} ${esc(p.naam)}</option>`).join('');
+  if ([...$('#v-werf').options].some((o) => o.value === huidig)) $('#v-werf').value = huidig;
+
+  const werfNaam = (id) => projects.find((p) => p.id === id)?.naam;
+  const concept = {}; // half getypte reacties bewaren tijdens het hertekenen
+  document.querySelectorAll('form[data-reactie] input').forEach((i) => { concept[i.form.dataset.reactie] = i.value; });
+  const hadFocus = document.activeElement?.closest?.('form[data-reactie]')?.dataset.reactie;
+  $('#mijn-berichten').innerHTML = tickets.length ? tickets.map((t) => {
+    if (!t.data) return `<div class="card muted">Bericht laden…</div>`;
+    const d = t.data, c = CATEGORIE[d.categorie];
+    return `<article class="card">
+      <div class="plek"><span class="ic">${c.icoon}</span><div><strong>${esc(c.label)}${d.projectId && werfNaam(d.projectId) ? ' · ' + esc(werfNaam(d.projectId)) : ''}</strong>
+        <div class="muted">${tijdGeleden(d.aangemaakt)}</div></div>
+        <span class="statuschip ${ongelezen(t) ? 'nieuw' : ''}">${ongelezen(t) ? 'Nieuw antwoord' : esc(BERICHT_STATUS[d.status])}</span></div>
+      <div class="thread">${d.berichten.map((m) => `<div class="bubble ${m.van === 'inwoner' ? 'mij' : ''}">
+        <div class="wie">${esc(m.auteur)} · ${tijdGeleden(m.tijdstip)}</div><p>${esc(m.tekst)}</p></div>`).join('')}</div>
+      <form data-reactie="${esc(t.id)}" novalidate><div class="row"><input maxlength="1500" placeholder="Reageer…" aria-label="Reactie"><button class="primary" style="flex:0 0 auto">Stuur</button></div></form>
+      <p><button class="ghost danger" data-vergeet="${esc(t.id)}">Van dit toestel verwijderen</button></p></article>`;
+  }).join('') : '<p class="muted">Je hebt nog geen berichten gestuurd.</p>';
+
+  document.querySelectorAll('form[data-reactie] input').forEach((i) => { i.value = concept[i.form.dataset.reactie] || ''; });
+  if (hadFocus) document.querySelector(`form[data-reactie="${CSS.escape(hadFocus)}"] input`)?.focus();
+  const groepen = [['Algemeen', algemeneFaq], ...projects.filter((p) => p.faq?.length).map((p) => [p.naam, p.faq])].filter(([, f]) => f.length);
+  $('#faq').innerHTML = groepen.length ? `<div class="card">${groepen.map(([titel, lijst]) =>
+    `<h3 style="margin-top:6px">${esc(titel)}</h3>${lijst.map((f) => `<details class="faq"><summary>${esc(f.vraag)}</summary><p>${esc(f.antwoord)}</p></details>`).join('')}`).join('')}</div>`
+    : '<p class="muted">Nog geen veelgestelde vragen.</p>';
+  $('#vragen-dot').classList.toggle('hidden', !tickets.some(ongelezen));
+}
+
+async function laadBerichten(melding = false) {
+  await Promise.all(tickets.map(async (t) => {
+    try {
+      const nieuw = await api(`/g/${slug}/berichten/${t.id}`, { headers: { 'x-ticket-token': t.token } });
+      const vorig = t.data ? t.data.berichten.filter((m) => m.van === 'medewerker').length : null;
+      t.data = nieuw;
+      if (melding && vorig !== null && nieuw.berichten.filter((m) => m.van === 'medewerker').length > vorig) {
+        meld('💬 Er is een antwoord op je bericht.');
+      }
+    } catch (e) { if (e.status === 404) t.weg = true; /* verwijderd door de gemeente */ }
+  }));
+  tickets = tickets.filter((t) => !t.weg); bewaarTickets();
+  renderVragen();
+  if (!$('#tab-vragen').classList.contains('hidden')) { // tab is open: meteen als gezien markeren
+    for (const t of tickets) if (t.data) t.gezien = t.data.berichten.filter((m) => m.van === 'medewerker').length;
+    bewaarTickets(); $('#vragen-dot').classList.add('hidden');
+  }
+}
+
+async function vraagVerzenden(e) {
+  e.preventDefault();
+  toonFout('#v-fout', '');
+  const mail = $('#v-mail').value.trim();
+  if (mail && !$('#v-toestemming').checked) return toonFout('#v-fout', 'Vink de toestemming aan of laat het e-mailadres leeg.');
+  const knop = $('#v-zend'); knop.disabled = true;
+  try {
+    const r = await api(`/g/${slug}/berichten`, { method: 'POST', body: {
+      categorie: document.querySelector('input[name=v-cat]:checked').value, projectId: $('#v-werf').value || null,
+      tekst: $('#v-tekst').value, naam: $('#v-naam').value, email: mail, toestemming: !!mail && $('#v-toestemming').checked,
+      website: $('#v-website').value } });
+    if (r.id !== 'x') { tickets.unshift({ id: r.id, token: r.token, gezien: 0 }); bewaarTickets(); }
+    for (const f of ['#v-tekst', '#v-naam', '#v-mail']) $(f).value = '';
+    $('#v-toestemming').checked = false; $('#v-toest').classList.add('hidden');
+    toast('Bericht verstuurd ✔ Het antwoord verschijnt hier.');
+    await laadBerichten();
+  } catch (err) { toonFout('#v-fout', err.message); } finally { knop.disabled = false; }
+}
+
+async function reactieVerzenden(form) {
+  const t = tickets.find((x) => x.id === form.dataset.reactie);
+  const input = form.querySelector('input');
+  if (!t || !input.value.trim()) return;
+  try {
+    t.data = await api(`/g/${slug}/berichten/${t.id}/reacties`, { method: 'POST', headers: { 'x-ticket-token': t.token }, body: { tekst: input.value } });
+    renderVragen();
+  } catch (err) { toast(err.message); }
+}
+
 // ---------- meldingen ----------
 function toast(msg) {
   const d = document.createElement('div');
@@ -229,20 +316,21 @@ function notifKnop() {
 
 // ---------- tabs & data ----------
 function showTab(naam) {
-  for (const s of ['vandaag', 'kaart', 'plekken']) $('#tab-' + s).classList.toggle('hidden', s !== naam);
+  for (const s of ['vandaag', 'kaart', 'plekken', 'vragen']) $('#tab-' + s).classList.toggle('hidden', s !== naam);
   document.querySelectorAll('nav.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === naam)));
   if (heeftKaart) setTimeout(() => { mapV.invalidateSize(); mapK.invalidateSize(); }, 50);
+  if (naam === 'vragen') { for (const t of tickets) if (t.data) t.gezien = t.data.berichten.filter((m) => m.van === 'medewerker').length; bewaarTickets(); $('#vragen-dot').classList.add('hidden'); }
   window.scrollTo(0, 0);
 }
 function renderAll() {
-  renderVandaag(); renderPlekken(); notifKnop();
+  renderVandaag(); renderPlekken(); renderVragen(); notifKnop();
   $('#legend').innerHTML = Object.keys(STATUS).map(statusBadge).join('');
   tekenKaart(layerK, mapK);
 }
 
 async function laad(eerste = false) {
   try {
-    projects = await api(`/g/${slug}/projects`);
+    [projects, algemeneFaq] = await Promise.all([api(`/g/${slug}/projects`), api(`/g/${slug}/faq`)]);
     controleerWijzigingen(eerste);
     renderAll();
   } catch (e) { toast('Kon gegevens niet laden: ' + e.message); }
@@ -269,6 +357,7 @@ async function init() {
   document.documentElement.style.setProperty('--brand', cfg.kleur);
   data = store.get('wi.v2.' + slug, { plekken: [], routes: [] });
   seen = store.get('wi.seen.' + slug, {});
+  tickets = store.get('wi.v2.msgs.' + slug, []);
 
   if (heeftKaart) {
     mapV = baseMap('map-v', cfg); layerV = L.layerGroup().addTo(mapV);
@@ -280,10 +369,12 @@ async function init() {
   }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-tab],[data-tab-go],[data-del-plek],[data-del-route],#a-bewaar');
+    const t = e.target.closest('[data-tab],[data-tab-go],[data-del-plek],[data-del-route],[data-vraag],[data-vergeet],#a-bewaar');
     if (!t) return;
     if (t.dataset.tab || t.dataset.tabGo) showTab(t.dataset.tab || t.dataset.tabGo);
     else if (t.id === 'a-bewaar') adresBewaren();
+    else if (t.dataset.vraag) { showTab('vragen'); $('#v-werf').value = t.dataset.vraag; $('#v-tekst').focus(); }
+    else if (t.dataset.vergeet) { tickets = tickets.filter((x) => x.id !== t.dataset.vergeet); bewaarTickets(); renderVragen(); }
     else if (t.dataset.delPlek) {
       const id = t.dataset.delPlek;
       data.plekken = data.plekken.filter((p) => p.id !== id);
@@ -294,15 +385,20 @@ async function init() {
     }
   });
   $('#adres-form').addEventListener('submit', adresZoeken);
+  $('#vraag-form').addEventListener('submit', vraagVerzenden);
+  $('#v-mail').addEventListener('input', () => $('#v-toest').classList.toggle('hidden', !$('#v-mail').value.trim()));
+  document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-reactie]'); if (f) { e.preventDefault(); reactieVerzenden(f); } });
   $('#route-form').addEventListener('submit', routeBewaren);
   $('#notif-btn').onclick = async () => { await Notification.requestPermission(); notifKnop(); };
 
   await laad(true);
+  await laadBerichten();
   if (!data.plekken.length) showTab('plekken');
   const es = new EventSource(`/api/g/${slug}/events`);
   es.addEventListener('update', () => laad());
   es.addEventListener('project', () => laad());
-  setInterval(() => laad(), 5 * 60 * 1000); // vangnet als de live-verbinding wegvalt
+  es.addEventListener('bericht', () => laadBerichten(true));
+  setInterval(() => { laad(); laadBerichten(true); }, 5 * 60 * 1000); // vangnet als de live-verbinding wegvalt
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 init();

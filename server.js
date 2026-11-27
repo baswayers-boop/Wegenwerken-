@@ -10,6 +10,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const auth = require('./lib/auth');
 const { loadDb, newInvite, rid } = require('./lib/store');
 
@@ -28,7 +29,7 @@ const CSP_BASE =
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = false }) {
+function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = false, trustProxy = false, retentionDays = 365 }) {
   const { db, save } = loadDb(dataFile, { demo });
   const limiter = auth.createLimiter();
   const streams = new Map(); // gemeenteId -> Set<res>
@@ -80,6 +81,9 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     return v;
   };
 
+  const faqVan = (gemeenteId, projectId) => db.berichten
+    .filter((t) => t.gemeenteId === gemeenteId && t.publiek && t.projectId === projectId)
+    .map((t) => ({ id: t.id, vraag: t.faqVraag, antwoord: t.faqAntwoord }));
   const gemeenteBySlug = (slug) => db.gemeenten.find((g) => g.slug === slug);
   const gemeenteOf = (user) => db.gemeenten.find((g) => g.id === user.gemeenteId);
 
@@ -92,6 +96,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   const publicView = (p) => ({
     id: p.id, naam: p.naam, straat: p.straat, beschrijving: p.beschrijving,
     geometrie: p.geometrie, start: p.start, einde: p.einde, huidig: huidig(p),
+    faq: faqVan(p.gemeenteId, p.id),
   });
   const adminView = (p) => ({
     ...publicView(p), toegang: p.toegang,
@@ -136,6 +141,8 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     return u;
   };
   const baseUrl = (req) => publicUrl || `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`;
+
+  const clientIp = (req) => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress;
 
   // ---------- routes ----------
   const routes = [];
@@ -184,7 +191,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   route('POST', '/api/auth/login', async (ctx) => {
     const b = await readJson(ctx.req);
     const mail = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
-    const key = `${ctx.req.socket.remoteAddress}|${mail}`;
+    const key = `${clientIp(ctx.req)}|${mail}`;
     if (limiter.blocked(key)) throw httpError(429, 'Te veel pogingen, probeer later opnieuw');
     const user = db.users.find((u) => u.email === mail && u.actief);
     if (!user || !auth.verifyPassword(String(b.password ?? ''), user)) {
@@ -365,6 +372,172 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     send(ctx.res, 200, gemeenteView(g));
   });
 
+  // -- berichten: vragen & feedback van inwoners --
+  const CATEGORIEEN = ['vraag', 'feedback', 'probleem'];
+  const STAT_BERICHT = ['open', 'beantwoord', 'gesloten'];
+  const MAX_REACTIES = 50;
+  const ticketLimiter = auth.createLimiter(5, 3600e3);   // nieuwe berichten per uur per ip
+  const replyLimiter = auth.createLimiter(30, 3600e3);   // reacties per uur per ip
+
+  const gemeenteOr404 = (slug) => { const g = gemeenteBySlug(slug); if (!g) throw httpError(404, 'Gemeente niet gevonden'); return g; };
+  const tokenOk = (t, token) => {
+    const a = Buffer.from(auth.sha(token)), b = Buffer.from(t.tokenHash);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+  function residentTicket(g, id, req) {
+    const t = db.berichten.find((x) => x.id === id && x.gemeenteId === g.id);
+    const token = String(req.headers['x-ticket-token'] || '');
+    if (!t || !token || !tokenOk(t, token)) throw httpError(404, 'Bericht niet gevonden'); // lekt niet of het bestaat
+    return t;
+  }
+  const residentView = (t) => ({
+    id: t.id, categorie: t.categorie, projectId: t.projectId, status: t.status,
+    aangemaakt: t.aangemaakt, bijgewerkt: t.bijgewerkt,
+    berichten: t.berichten.map((m) => ({ van: m.van, auteur: m.van === 'inwoner' ? 'Jij' : m.auteur, tekst: m.tekst, tijdstip: m.tijdstip })),
+  });
+  const kanZien = (u, t) => {
+    if (t.gemeenteId !== u.gemeenteId) return false;
+    if (u.rol === 'gemeente') return true;
+    const p = t.projectId && db.projects.find((x) => x.id === t.projectId);
+    return !!p && p.toegang.includes(u.id);
+  };
+  const adminTicketView = (t, u) => ({
+    id: t.id, categorie: t.categorie, projectId: t.projectId,
+    projectNaam: db.projects.find((p) => p.id === t.projectId)?.naam || null,
+    status: t.status, aangemaakt: t.aangemaakt, bijgewerkt: t.bijgewerkt,
+    naam: t.naam, email: u.rol === 'gemeente' ? t.email : undefined, // aannemers zien geen contactgegevens
+    publiek: t.publiek, faqVraag: t.faqVraag, faqAntwoord: t.faqAntwoord,
+    berichten: t.berichten.map((m) => ({ van: m.van, auteur: m.van === 'inwoner' ? (t.naam || 'Inwoner') : m.auteur, door: m.door, tekst: m.tekst, tijdstip: m.tijdstip })),
+  });
+  const bericht = (b) => {
+    const s = tekst(b.tekst, 1500, { verplicht: true, label: 'Bericht' });
+    if (s.length < 5) throw httpError(400, 'Bericht is te kort');
+    return s;
+  };
+
+  route('GET', '/api/g/:slug/faq', ({ res, params }) => {
+    const g = gemeenteOr404(params.slug);
+    send(res, 200, faqVan(g.id, null));
+  });
+  route('POST', '/api/g/:slug/berichten', async (ctx) => {
+    const g = gemeenteOr404(ctx.params.slug);
+    const ip = clientIp(ctx.req);
+    if (ticketLimiter.blocked(ip)) throw httpError(429, 'Je stuurde net veel berichten. Probeer het later opnieuw.');
+    const b = await readJson(ctx.req);
+    if (b.website) { ticketLimiter.fail(ip); return send(ctx.res, 201, { id: 'x', token: 'x' }); } // honeypot: bots doen alsof gelukt
+    if (!CATEGORIEEN.includes(b.categorie)) throw httpError(400, 'Kies vraag, feedback of probleem');
+    const projectId = b.projectId ? String(b.projectId) : null;
+    if (projectId && !db.projects.some((p) => p.id === projectId && p.gemeenteId === g.id)) throw httpError(400, 'Onbekende werf');
+    let mail = '';
+    if (b.email) {
+      mail = email(b.email);
+      if (b.toestemming !== true) throw httpError(400, 'Geef toestemming om je e-mailadres te gebruiken, of laat het leeg');
+    }
+    const token = auth.newToken();
+    const nu = new Date().toISOString();
+    const t = {
+      id: rid('b'), gemeenteId: g.id, projectId, categorie: b.categorie,
+      tokenHash: auth.sha(token), naam: tekst(b.naam, 60), email: mail,
+      status: 'open', aangemaakt: nu, bijgewerkt: nu, publiek: false, faqVraag: '', faqAntwoord: '',
+      berichten: [{ id: rid('m'), van: 'inwoner', auteur: '', tekst: bericht(b), tijdstip: nu }],
+    };
+    ticketLimiter.fail(ip);
+    db.berichten.push(t); save();
+    broadcast(g.id, 'bericht', {});
+    send(ctx.res, 201, { id: t.id, token });
+  });
+  route('GET', '/api/g/:slug/berichten/:id', ({ req, res, params }) => {
+    const t = residentTicket(gemeenteOr404(params.slug), params.id, req);
+    send(res, 200, residentView(t));
+  });
+  route('POST', '/api/g/:slug/berichten/:id/reacties', async (ctx) => {
+    const g = gemeenteOr404(ctx.params.slug);
+    const t = residentTicket(g, ctx.params.id, ctx.req);
+    const ip = clientIp(ctx.req);
+    if (replyLimiter.blocked(ip)) throw httpError(429, 'Te veel reacties, probeer later opnieuw');
+    if (t.berichten.length >= MAX_REACTIES) throw httpError(409, 'Dit gesprek is vol. Start een nieuw bericht.');
+    const b = await readJson(ctx.req);
+    replyLimiter.fail(ip);
+    t.berichten.push({ id: rid('m'), van: 'inwoner', auteur: '', tekst: bericht(b), tijdstip: new Date().toISOString() });
+    t.status = 'open'; t.bijgewerkt = new Date().toISOString(); save();
+    broadcast(g.id, 'bericht', {});
+    send(ctx.res, 201, residentView(t));
+  });
+
+  // beheer: berichten
+  const staffTicket = (u, id) => {
+    const t = db.berichten.find((x) => x.id === id);
+    if (!t || !kanZien(u, t)) throw httpError(404, 'Bericht niet gevonden');
+    return t;
+  };
+  route('GET', '/api/admin/berichten', (ctx) => {
+    const u = needUser(ctx);
+    const lijst = db.berichten.filter((t) => kanZien(u, t)).sort((a, b) => b.bijgewerkt.localeCompare(a.bijgewerkt));
+    send(ctx.res, 200, lijst.map((t) => adminTicketView(t, u)));
+  });
+  route('POST', '/api/admin/berichten/:id/reacties', async (ctx) => {
+    const u = needUser(ctx);
+    const t = staffTicket(u, ctx.params.id);
+    if (t.berichten.length >= MAX_REACTIES) throw httpError(409, 'Dit gesprek is vol');
+    const b = await readJson(ctx.req);
+    const g = gemeenteOf(u);
+    t.berichten.push({
+      id: rid('m'), van: 'medewerker', tijdstip: new Date().toISOString(), tekst: bericht(b),
+      auteur: u.rol === 'gemeente' ? g.naam : (u.bedrijf || 'Aannemer'), door: u.naam, // inwoner ziet enkel gemeente/bedrijf
+    });
+    t.status = 'beantwoord'; t.bijgewerkt = new Date().toISOString(); save();
+    broadcast(u.gemeenteId, 'bericht', {});
+    send(ctx.res, 201, adminTicketView(t, u));
+  });
+  route('PATCH', '/api/admin/berichten/:id', async (ctx) => {
+    const u = needUser(ctx);
+    const t = staffTicket(u, ctx.params.id);
+    const b = await readJson(ctx.req);
+    if ('status' in b) {
+      if (!STAT_BERICHT.includes(b.status)) throw httpError(400, 'Ongeldige status');
+      t.status = b.status;
+    }
+    if ('publiek' in b || 'projectId' in b) {
+      if (u.rol !== 'gemeente') throw httpError(403, 'Enkel de gemeente mag berichten publiceren of verplaatsen');
+      if ('projectId' in b) {
+        const pid = b.projectId ? String(b.projectId) : null;
+        if (pid && !db.projects.some((p) => p.id === pid && p.gemeenteId === u.gemeenteId)) throw httpError(400, 'Onbekende werf');
+        t.projectId = pid;
+      }
+      if ('publiek' in b) {
+        if (b.publiek === true) {
+          t.faqVraag = tekst(b.faqVraag, 500, { verplicht: true, label: 'Vraag' });
+          t.faqAntwoord = tekst(b.faqAntwoord, 1500, { verplicht: true, label: 'Antwoord' });
+          t.publiek = true;
+        } else { t.publiek = false; t.faqVraag = ''; t.faqAntwoord = ''; }
+      }
+    }
+    t.bijgewerkt = new Date().toISOString(); save();
+    broadcast(u.gemeenteId, 'project', {}); // widget/app verversen hun FAQ
+    send(ctx.res, 200, adminTicketView(t, u));
+  });
+  route('DELETE', '/api/admin/berichten/:id', (ctx) => {
+    const u = needGemeente(ctx);
+    const t = staffTicket(u, ctx.params.id);
+    db.berichten = db.berichten.filter((x) => x !== t); save();
+    send(ctx.res, 200, { ok: true });
+  });
+
+  // Bewaartermijn: gesloten gesprekken verdwijnen na `retentionDays`; een gepubliceerde FAQ blijft, zonder persoonsgegevens.
+  function opruimen() {
+    const grens = Date.now() - retentionDays * 864e5;
+    const oud = (t) => t.status === 'gesloten' && Date.parse(t.bijgewerkt) < grens;
+    const voor = db.berichten.length;
+    for (const t of db.berichten.filter(oud)) {
+      if (t.publiek) Object.assign(t, { berichten: [], naam: '', email: '', tokenHash: auth.sha(auth.newToken()) });
+    }
+    db.berichten = db.berichten.filter((t) => !(oud(t) && !t.publiek));
+    if (db.berichten.length !== voor) save();
+  }
+  opruimen();
+  const opruimTimer = setInterval(opruimen, 24 * 3600e3);
+  opruimTimer.unref();
+
   // ---------- statische bestanden ----------
   function frameAncestors(gemeente) {
     if (!gemeente) return "'none'";
@@ -418,7 +591,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       send(res, status, { error: status === 500 ? 'Interne fout' : e.message });
     }
   });
-  server.on('close', () => { for (const set of streams.values()) for (const c of set) c.end(); });
+  server.on('close', () => { clearInterval(opruimTimer); for (const set of streams.values()) for (const c of set) c.end(); });
   server.db = db; // voor tests en CLI
   server.saveDb = save;
   return server;
@@ -432,7 +605,8 @@ if (require.main === module) {
   const dataFile = process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json');
   const demo = !production && process.env.DEMO !== '0';
   const app = createApp({
-    dataFile, demo, publicUrl: process.env.PUBLIC_URL || '', secureCookies: production,
+    dataFile, demo, publicUrl: process.env.PUBLIC_URL || '', secureCookies: production, trustProxy: process.env.TRUST_PROXY === '1',
+    retentionDays: Number(process.env.RETENTION_DAYS) || 365,
   });
   app.listen(port, () => {
     console.log(`Wegenwerken Interface draait op http://localhost:${port}`);

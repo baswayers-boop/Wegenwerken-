@@ -6,16 +6,18 @@ const STATUS = {
   afgesloten: { label: 'Afgesloten',    kleur: '#dc2626', icoon: '⛔', ernst: 3 },
   afgerond:   { label: 'Klaar',         kleur: '#16a34a', icoon: '✅', ernst: -1 },
 };
+const CATEGORIE = { vraag: { icoon: '❓', label: 'Vraag' }, feedback: { icoon: '💡', label: 'Feedback' }, probleem: { icoon: '⚠️', label: 'Probleem' } };
+const BERICHT_STATUS = { open: 'Wacht op antwoord', beantwoord: 'Beantwoord', gesloten: 'Gesloten' };
 const BUFFER_ROUTE_M = 60;   // werf telt mee als hij binnen 60 m van de route ligt
 const BUFFER_ADRES_M = 250;  // ... of binnen 250 m van een adres
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, headers = {} } = {}) {
   const res = await fetch('/api' + path, {
     method,
-    headers: body ? { 'content-type': 'application/json' } : {},
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });

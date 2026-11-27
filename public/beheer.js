@@ -5,6 +5,7 @@ let me = null;       // { user, gemeente }
 let projects = [];
 let users = [];
 let tab = 'werven';
+let berichten = [], openBericht = null, berichtFilter = 'open', es = null;
 let openId = null;   // geopende werf (detail), 'nieuw' voor aanmaken
 let map, layer, draw = [];
 
@@ -49,21 +50,35 @@ async function enter() {
   document.documentElement.style.setProperty('--brand', me.gemeente.kleur);
   $('#titel').textContent = `🦺 ${me.gemeente.naam}`;
   $('#wie').innerHTML = `${esc(me.user.naam)}<span class="rol">${me.user.rol === 'gemeente' ? (me.user.eigenaar ? 'Gemeente · eigenaar' : 'Gemeente') : 'Aannemer' + (me.user.bedrijf ? ' · ' + esc(me.user.bedrijf) : '')}</span>`;
-  const tabs = [['werven', '🚧 Werven']];
+  await laadAlles();
+  renderTabs();
+  renderTab();
+  if (!es) { // live: nieuwe vragen verschijnen meteen
+    es = new EventSource(`/api/g/${me.gemeente.slug}/events`);
+    es.addEventListener('bericht', async () => {
+      berichten = await api('/admin/berichten').catch(() => berichten);
+      renderTabs(); if (tab === 'berichten' && !openBericht) renderBerichten();
+      else if (tab === 'berichten' && openBericht) { const k = $('#b-reactie')?.value; renderBerichten(); if (k && $('#b-reactie')) $('#b-reactie').value = k; }
+    });
+  }
+}
+
+function renderTabs() {
+  const n = berichten.filter((b) => b.status === 'open').length;
+  const tabs = [['werven', '🚧 Werven'], ['berichten', `💬 Berichten${n ? ` <span class="statuschip nieuw">${n}</span>` : ''}`]];
   if (isGemeente()) tabs.push(['team', '👥 Team & toegang'], ['site', '🌐 Website & instellingen']);
   $('#tabs-top').innerHTML = tabs.map(([k, l]) => `<button role="tab" data-tabgo="${k}" aria-selected="${k === tab}">${l}</button>`).join('');
-  await laadAlles();
-  renderTab();
 }
 
 async function laadAlles() {
-  projects = await api('/admin/projects');
+  [projects, berichten] = await Promise.all([api('/admin/projects'), api('/admin/berichten')]);
   users = isGemeente() ? await api('/admin/users') : [];
 }
 function renderTab() {
-  for (const t of ['werven', 'team', 'site']) show('#p-' + t, t === tab);
+  for (const t of ['werven', 'berichten', 'team', 'site']) show('#p-' + t, t === tab);
   document.querySelectorAll('#tabs-top button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tabgo === tab)));
   if (tab === 'werven') renderWerven();
+  if (tab === 'berichten') renderBerichten();
   if (tab === 'team') renderTeam();
   if (tab === 'site') renderSite();
 }
@@ -170,6 +185,70 @@ function tekenEdit() {
   if (draw.length > 1) L.polyline(draw, { color: '#dc2626', weight: 7 }).addTo(layer);
 }
 
+
+// ---------- berichten ----------
+function renderBerichten() {
+  const el = $('#p-berichten');
+  const b = berichten.find((x) => x.id === openBericht);
+  if (!b) { openBericht = null; return renderBerichtLijst(el); }
+  const eerste = b.berichten[0]?.tekst || '';
+  const laatsteAntwoord = [...b.berichten].reverse().find((m) => m.van === 'medewerker')?.tekst || '';
+  const c = CATEGORIE[b.categorie];
+  el.innerHTML = `<p><button class="ghost" data-bact="terug">← Alle berichten</button></p>
+    <div class="card"><div class="plek"><span class="ic">${c.icoon}</span>
+      <div><strong>${esc(c.label)}${b.projectNaam ? ' · ' + esc(b.projectNaam) : ' · algemeen'}</strong>
+        <div class="muted">${esc(b.naam || 'Anonieme inwoner')} · ${tijdGeleden(b.aangemaakt)}</div></div>
+      <span class="statuschip ${b.status === 'open' ? 'nieuw' : ''}">${esc(BERICHT_STATUS[b.status])}</span></div>
+      ${isGemeente() && b.email ? `<p class="muted">📧 ${esc(b.email)}</p>` : ''}
+      <div class="thread">${b.berichten.map((m) => `<div class="bubble ${m.van === 'medewerker' ? 'mij' : ''}">
+        <div class="wie">${esc(m.auteur)}${m.door ? ' (' + esc(m.door) + ')' : ''} · ${new Date(m.tijdstip).toLocaleString('nl-BE')}</div><p>${esc(m.tekst)}</p></div>`).join('')}</div>
+      <form id="b-form"><label for="b-reactie">Antwoord (de inwoner ziet dit in de app)</label>
+        <textarea id="b-reactie" maxlength="1500" required></textarea>
+        <p><button class="primary" type="submit">📨 Verstuur antwoord</button>
+        <button class="ghost" type="button" data-bact="${b.status === 'gesloten' ? 'heropen' : 'sluit'}">${b.status === 'gesloten' ? '↺ Heropenen' : '✔ Afhandelen & sluiten'}</button></p></form></div>
+    ${isGemeente() ? `<div class="card"><h3>📚 Veelgestelde vragen</h3>
+      ${b.publiek ? `<div class="hint">Gepubliceerd bij ${esc(b.projectNaam || 'algemene vragen')}.</div>` : '<p class="muted">Publiceer een geanonimiseerde versie zodat andere inwoners dit ook zien. Haal persoonsgegevens uit de tekst.</p>'}
+      <form id="faq-form">
+        <label for="f-vraag">Vraag (publiek)</label><textarea id="f-vraag" maxlength="500" required>${esc(b.publiek ? b.faqVraag : eerste.slice(0, 500))}</textarea>
+        <label for="f-antwoord">Antwoord (publiek)</label><textarea id="f-antwoord" maxlength="1500" required>${esc(b.publiek ? b.faqAntwoord : laatsteAntwoord)}</textarea>
+        <label for="f-werf">Hoort bij</label>
+        <select id="f-werf"><option value="">Algemeen</option>${projects.map((p) => `<option value="${esc(p.id)}"${p.id === b.projectId ? ' selected' : ''}>${esc(p.naam)}</option>`).join('')}</select>
+        <p><button class="primary" type="submit">${b.publiek ? 'FAQ bijwerken' : 'Publiceer als FAQ'}</button>
+        ${b.publiek ? '<button class="ghost" type="button" data-bact="faq-weg">Niet meer publiceren</button>' : ''}</p>
+      </form>
+      <p><button class="ghost danger" data-bact="verwijder">🗑 Gesprek definitief verwijderen</button></p></div>` : ''}`;
+  $('#b-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await bewerkBericht(await api(`/admin/berichten/${encodeURIComponent(b.id)}/reacties`, { method: 'POST', body: { tekst: $('#b-reactie').value } })); toast('Antwoord verstuurd ✔'); }
+    catch (err) { fail(err); }
+  };
+  if (isGemeente()) $('#faq-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await bewerkBericht(await api(`/admin/berichten/${encodeURIComponent(b.id)}`, { method: 'PATCH', body: {
+        publiek: true, faqVraag: $('#f-vraag').value, faqAntwoord: $('#f-antwoord').value, projectId: $('#f-werf').value || null } }));
+      toast('FAQ gepubliceerd ✔');
+    } catch (err) { fail(err); }
+  };
+}
+
+async function bewerkBericht(nieuw) {
+  berichten = berichten.map((x) => (x.id === nieuw.id ? nieuw : x)).sort((a, c) => c.bijgewerkt.localeCompare(a.bijgewerkt));
+  renderTabs(); renderBerichten();
+}
+
+function renderBerichtLijst(el) {
+  const lijst = berichten.filter((b) => berichtFilter === 'alle' || (berichtFilter === 'open' ? b.status !== 'gesloten' : b.status === 'gesloten'));
+  const chip = (k, l) => `<button class="ghost" data-bfilter="${k}" aria-pressed="${berichtFilter === k}" style="${berichtFilter === k ? 'background:var(--brand);color:#fff' : ''}">${l}</button>`;
+  el.innerHTML = `<p style="display:flex;gap:8px;flex-wrap:wrap">${chip('open', 'Lopend')}${chip('gesloten', 'Gesloten')}${chip('alle', 'Alle')}</p>
+    ${lijst.length ? lijst.map((b) => { const c = CATEGORIE[b.categorie]; return `<div class="card"><div class="plek">
+      <span class="ic">${c.icoon}</span>
+      <div><strong>${esc(b.berichten[0]?.tekst.slice(0, 90) || '')}${(b.berichten[0]?.tekst.length || 0) > 90 ? '…' : ''}</strong>
+        <div class="muted">${esc(b.projectNaam || 'Algemeen')} · ${esc(b.naam || 'anoniem')} · ${tijdGeleden(b.bijgewerkt)}</div></div>
+      <div><span class="statuschip ${b.status === 'open' ? 'nieuw' : ''}">${esc(BERICHT_STATUS[b.status])}</span><br><button class="primary" style="margin-top:6px" data-bopen="${esc(b.id)}">Open</button></div></div></div>`; }).join('')
+      : '<div class="card"><p class="muted">Geen berichten in deze weergave.</p></div>'}`;
+}
+
 // ---------- team ----------
 let laatsteLink = '';
 function renderTeam() {
@@ -242,11 +321,26 @@ async function kopieer(tekst) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-tabgo],[data-open],[data-act],[data-reinvite],[data-toggle]');
+  const t = e.target.closest('[data-tabgo],[data-open],[data-act],[data-reinvite],[data-toggle],[data-bopen],[data-bact],[data-bfilter]');
   if (!t) return;
   try {
-    if (t.dataset.tabgo) { tab = t.dataset.tabgo; openId = null; renderTab(); }
+    if (t.dataset.tabgo) { tab = t.dataset.tabgo; openId = null; openBericht = null; renderTabs(); renderTab(); }
     else if (t.dataset.open) { openId = t.dataset.open; renderWerven(); }
+    else if (t.dataset.bopen) { openBericht = t.dataset.bopen; renderBerichten(); }
+    else if (t.dataset.bfilter) { berichtFilter = t.dataset.bfilter; renderBerichten(); }
+    else if (t.dataset.bact) {
+      const id = openBericht, pad = `/admin/berichten/${encodeURIComponent(id)}`;
+      switch (t.dataset.bact) {
+        case 'terug': openBericht = null; renderBerichten(); break;
+        case 'sluit': await bewerkBericht(await api(pad, { method: 'PATCH', body: { status: 'gesloten' } })); toast('Gesloten ✔'); break;
+        case 'heropen': await bewerkBericht(await api(pad, { method: 'PATCH', body: { status: 'open' } })); break;
+        case 'faq-weg': await bewerkBericht(await api(pad, { method: 'PATCH', body: { publiek: false } })); toast('Niet meer gepubliceerd'); break;
+        case 'verwijder':
+          if (confirm('Dit gesprek en alle persoonsgegevens definitief verwijderen?')) {
+            await api(pad, { method: 'DELETE' }); berichten = berichten.filter((x) => x.id !== id); openBericht = null; renderTabs(); renderBerichten(); toast('Verwijderd');
+          } break;
+      }
+    }
     else if (t.dataset.reinvite) {
       const r = await api(`/admin/users/${encodeURIComponent(t.dataset.reinvite)}/uitnodiging`, { method: 'POST', body: {} });
       laatsteLink = r.uitnodigingsLink; renderTeam();
@@ -279,6 +373,6 @@ $('#login-form').onsubmit = async (e) => {
   try { me = await api('/auth/login', { method: 'POST', body: { email: $('#l-mail').value, password: $('#l-pw').value } }); $('#l-pw').value = ''; enter(); }
   catch (err) { fail(err); }
 };
-$('#logout').onclick = async () => { await api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}); me = null; openId = null; showLogin(); };
+$('#logout').onclick = async () => { await api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}); me = null; openId = null; openBericht = null; berichten = []; es?.close(); es = null; showLogin(); };
 
 start();

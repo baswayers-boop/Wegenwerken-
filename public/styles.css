@@ -95,3 +95,27 @@ code, textarea.code { font-family: ui-monospace, Menlo, Consolas, monospace; fon
 textarea.code { min-height: 70px; }
 .rol { font-size: .75rem; background: var(--line); border-radius: 6px; padding: 2px 7px; margin-left: 6px; }
 iframe.preview { width: 100%; height: 560px; border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* vragen & feedback */
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.seg label { margin: 0; font-weight: 600; }
+.seg input { position: absolute; opacity: 0; width: 0; height: 0; }
+.seg span { display: block; text-align: center; padding: 12px 4px; border: 2px solid var(--line); border-radius: 12px; cursor: pointer; font-size: .9rem; }
+.seg input:checked + span { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.seg input:focus-visible + span { outline: 3px solid var(--brand); outline-offset: 2px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: .85rem; }
+label.check input { width: auto; margin-top: 3px; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.dot { position: absolute; top: 4px; right: calc(50% - 20px); width: 11px; height: 11px; border-radius: 50%; background: var(--bad); border: 2px solid var(--card); }
+nav.tabs button .ic { position: relative; }
+.thread { display: grid; gap: 8px; margin: 10px 0; }
+.bubble { max-width: 88%; padding: 10px 12px; border-radius: 16px; background: var(--bg); border: 1px solid var(--line); }
+.bubble.mij { justify-self: end; background: color-mix(in srgb, var(--brand) 14%, var(--card)); border-color: transparent; }
+.bubble .wie { font-size: .75rem; color: var(--muted); margin-bottom: 2px; }
+.bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+details.faq { border-top: 1px solid var(--line); padding: 10px 0; }
+details.faq:first-of-type { border-top: 0; }
+details.faq summary { cursor: pointer; font-weight: 600; }
+details.faq p { margin: 8px 0 0; white-space: pre-wrap; }
+.statuschip { font-size: .75rem; padding: 2px 8px; border-radius: 99px; background: var(--line); }
+.statuschip.nieuw { background: var(--bad); color: #fff; }

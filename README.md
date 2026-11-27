@@ -7,6 +7,7 @@ Digitaal platform voor gemeenten: wegenwerken zijn niet langer een statische pag
 | **Inwoner** | Geeft postcode, straat en huisnummer in (thuis, werk…), bewaart routes en ziet in één oogopslag een stoplicht-status, extra reistijd en een vertrekadvies. Krijgt live meldingen. | `/g/<gemeente>` (PWA) |
 | **Gemeente** (hoofdeigenaar) | Maakt werven aan, tekent het getroffen wegdeel, nodigt aannemers uit en geeft per werf toegang. Beheert de widget voor de eigen website. | `/beheer` |
 | **Aannemer** | Ziet enkel de werven waartoe de gemeente toegang gaf en publiceert daarop de dagelijkse status. | `/beheer` |
+| **Vragen & feedback** | Inwoners stellen een vraag, geven feedback of melden een probleem (algemeen of bij een werf); gemeente en aannemer antwoorden in het beheer; goede antwoorden worden FAQ. | tab *Vragen* / tab *Berichten* |
 | **Gemeentelijke website** | Plakt één scriptregel en toont het overzicht, een kaart en een adrescontrole. | `/embed.js` |
 
 ## Snel starten
@@ -36,6 +37,14 @@ In productie bestaan er geen demo-accounts. Zet de server achter HTTPS (reverse 
 - **Aannemer** wordt uitgenodigd via een persoonlijke, eenmalige link en kiest zelf een wachtwoord. Per werf bepaalt de gemeente wie mag publiceren; intrekken werkt meteen (sessies worden beëindigd).
 - Elke update bewaart wie ze publiceerde (naam + bedrijf, altijd van het account, niet van de client).
 - Alles is per gemeente afgeschermd (multi-tenant): een account ziet nooit data van een andere gemeente. Dit staat in `test/api.test.js`.
+
+## Vragen en feedback
+
+- **Zonder account.** Bij het versturen krijgt het toestel een geheime code (enkel de hash staat op de server). Met die code leest de inwoner het antwoord en kan hij reageren; zonder code is een gesprek niet te openen (404, ook niet als het bestaat). Een melding "nieuw antwoord" verschijnt live in de app (rode stip op de tab).
+- **Wie ziet wat.** De gemeente ziet alle berichten, inclusief het (optionele) e-mailadres. Een aannemer ziet enkel berichten over werven waartoe hij toegang heeft, **zonder contactgegevens**, en de inwoner ziet van hem enkel de bedrijfsnaam.
+- **FAQ.** De gemeente publiceert een geanonimiseerde vraag + antwoord bij een werf of algemeen. De publieke API toont nooit het oorspronkelijke bericht, naam of e-mail.
+- **Misbruik.** Honeypot-veld, max. 5 nieuwe berichten en 30 reacties per uur per ip (zet `TRUST_PROXY=1` achter een reverse proxy), lengtelimieten, alles wordt geëscaped.
+- **Privacy.** E-mail is optioneel en vereist een expliciete toestemming. Gesloten gesprekken worden na `RETENTION_DAYS` (standaard 365) automatisch gewist; een gepubliceerde FAQ blijft, zonder persoonsgegevens. De gemeente kan elk gesprek meteen definitief verwijderen (recht op uitwissing); verwijdert de gemeente een gesprek, dan verdwijnt het ook van het toestel van de inwoner. Pas de tekst bij de toestemming aan jullie privacyverklaring aan.
 
 ## Website-widget voor de gemeente
 
@@ -82,7 +91,7 @@ test/             node:test – API, rollen, isolatie, geo
 |---|---|---|
 | Meldingen | enkel als de app open staat | Web Push / FCM / APNs (zone i.p.v. exacte locatie) |
 | Opslag | JSON-bestand | PostgreSQL + PostGIS, back-ups |
-| E-mail | uitnodigingslink wordt getoond | zelf mailen (SMTP), wachtwoord vergeten, 2FA/SSO via gemeente |
+| E-mail | uitnodigingslink en antwoorden zien we enkel in de app; geen mails verstuurd | zelf mailen (SMTP), wachtwoord vergeten, 2FA/SSO via gemeente |
 | Adressen/routes | Nominatim + OSRM-demo | eigen instanties of Geopunt/Mapbox; fiets/te voet/OV |
 | Werven | één polylijn | meerdere fases/zones, planning per dag, foto's |
 | Data | handmatig | GIPOD/DATEX II-koppeling en export, Waze-feed valideren |

@@ -214,3 +214,134 @@ test('statische bestanden: geen pad-traversal, geen interne bestanden', async ()
   assert.equal((await anon.call('/server.js')).status, 404);
   assert.equal((await anon.call('/data/db.json')).status, 404);
 });
+
+// ---------- berichten: vragen & feedback ----------
+const sendVraag = (body) => anon.call('/api/g/demo/berichten', { method: 'POST', body: { categorie: 'vraag', tekst: 'Kan ik mijn auto voor de deur laten staan?', ...body } });
+
+test('inwoner stelt een vraag zonder account en leest het gesprek met de geheime code', async () => {
+  const r = await sendVraag({ projectId: 'p-nekkerspoel', naam: 'Jan' });
+  assert.equal(r.status, 201);
+  const { id, token } = r.json;
+  assert.ok(token.length >= 32);
+  const ok = await anon.call(`/api/g/demo/berichten/${id}`, { headers: { 'x-ticket-token': token } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.berichten[0].auteur, 'Jij');
+  assert.equal(ok.json.email, undefined);
+  assert.equal(ok.json.tokenHash, undefined);
+  // zonder of met foute code: 404, ook voor bestaande berichten
+  assert.equal((await anon.call(`/api/g/demo/berichten/${id}`)).status, 404);
+  assert.equal((await anon.call(`/api/g/demo/berichten/${id}`, { headers: { 'x-ticket-token': 'fout' } })).status, 404);
+  // niet leesbaar via een andere gemeente
+  assert.equal((await anon.call(`/api/g/andere/berichten/${id}`, { headers: { 'x-ticket-token': token } })).status, 404);
+});
+
+test('berichten: validatie en e-mail enkel met toestemming', async () => {
+  assert.equal((await sendVraag({ categorie: 'spam' })).status, 400);
+  assert.equal((await sendVraag({ tekst: 'hoi' })).status, 400);
+  assert.equal((await sendVraag({ projectId: 'p-bestaatniet' })).status, 400);
+  assert.equal((await sendVraag({ email: 'jan@voorbeeld.test' })).status, 400);                      // geen toestemming
+  assert.equal((await sendVraag({ email: 'geen-mail', toestemming: true })).status, 400);
+  assert.equal((await sendVraag({ email: 'jan@voorbeeld.test', toestemming: true })).status, 201);
+});
+
+test('honeypot: bots krijgen schijnsucces maar er wordt niets opgeslagen', async () => {
+  const voor = server.db.berichten.length;
+  const r = await sendVraag({ website: 'http://spam.example' });
+  assert.equal(r.status, 201);
+  assert.equal(server.db.berichten.length, voor);
+});
+
+test('rate limit: meer dan 5 nieuwe berichten per uur wordt afgeremd', async () => {
+  let laatste;
+  for (let i = 0; i < 8; i++) laatste = await sendVraag({ tekst: `Testbericht nummer ${i}` });
+  assert.equal(laatste.status, 429);
+});
+
+test('gemeente ziet alles (met e-mail), aannemer enkel eigen werven (zonder e-mail)', async () => {
+  const g = client(); await g.login('gemeente@voorbeeld.test');
+  const a = client(); await a.login('aannemer@bouwbedrijf.test');
+  const alle = (await g.call('/api/admin/berichten')).json;
+  assert.ok(alle.length >= 2);
+  assert.ok(alle.some((t) => t.email === 'jan@voorbeeld.test'));
+  const mijn = (await a.call('/api/admin/berichten')).json;
+  assert.ok(mijn.every((t) => t.projectId === 'p-brusselsesteenweg')); // enkel zijn toegewezen werf
+  assert.ok(mijn.every((t) => t.email === undefined));
+  assert.equal((await client().call('/api/admin/berichten')).status, 401);
+});
+
+test('antwoord door aannemer: inwoner ziet enkel bedrijfsnaam; gesprek loopt door', async () => {
+  const ik = client(); // aparte ip-teller is niet nodig: rate limit zit bij anon, hier gebruiken we server-side aanmaak
+  const a = client(); await a.login('aannemer@bouwbedrijf.test');
+  // maak direct een ticket op de werf van de aannemer (rate-limit omzeilen via db)
+  const token = 'testtoken-' + 'x'.repeat(30);
+  const crypto = require('node:crypto');
+  server.db.berichten.push({ id: 'b-test1', gemeenteId: 'g-demo', projectId: 'p-brusselsesteenweg', categorie: 'vraag',
+    tokenHash: crypto.createHash('sha256').update(token).digest('hex'), naam: '', email: '', status: 'open',
+    aangemaakt: new Date().toISOString(), bijgewerkt: new Date().toISOString(), publiek: false, faqVraag: '', faqAntwoord: '',
+    berichten: [{ id: 'm1', van: 'inwoner', auteur: '', tekst: 'Tot hoe laat is de straat dicht?', tijdstip: new Date().toISOString() }] });
+  const r = await a.call('/api/admin/berichten/b-test1/reacties', { method: 'POST', body: { tekst: 'Tot 19u vanavond.' } });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.status, 'beantwoord');
+  assert.equal(r.json.berichten[1].door, 'Stijn Janssens');
+  const res = (await anon.call('/api/g/demo/berichten/b-test1', { headers: { 'x-ticket-token': token } })).json;
+  assert.equal(res.berichten[1].auteur, 'Bouwbedrijf Janssens');
+  assert.equal(res.berichten[1].door, undefined);
+  assert.equal(res.status, 'beantwoord');
+  // inwoner reageert: status gaat terug naar open
+  const f = await anon.call('/api/g/demo/berichten/b-test1/reacties', { method: 'POST', headers: { 'x-ticket-token': token }, body: { tekst: 'Dank u, en morgen?' } });
+  assert.equal(f.status, 201);
+  assert.equal(f.json.status, 'open');
+  // aannemer mag geen ticket van een andere werf beantwoorden
+  const andereTicket = server.db.berichten.find((t) => t.projectId === 'p-nekkerspoel');
+  assert.equal((await a.call(`/api/admin/berichten/${andereTicket.id}/reacties`, { method: 'POST', body: { tekst: 'Hallo daar' } })).status, 404);
+});
+
+test('FAQ publiceren: enkel gemeente; geen persoonsgegevens in de publieke API', async () => {
+  const g = client(); await g.login('gemeente@voorbeeld.test');
+  const a = client(); await a.login('aannemer@bouwbedrijf.test');
+  const patch = (c, body) => c.call('/api/admin/berichten/b-test1', { method: 'PATCH', body });
+  assert.equal((await patch(a, { publiek: true, faqVraag: 'x', faqAntwoord: 'y' })).status, 403);
+  assert.equal((await patch(g, { publiek: true, faqVraag: '', faqAntwoord: 'y' })).status, 400);
+  const ok = await patch(g, { publiek: true, faqVraag: 'Tot hoe laat is de straat dicht?', faqAntwoord: 'Tot 19u.' });
+  assert.equal(ok.status, 200);
+  const lijst = await projectsOf(anon);
+  const werf = lijst.find((p) => p.id === 'p-brusselsesteenweg');
+  assert.deepEqual(werf.faq.map((f) => [f.vraag, f.antwoord]), [['Tot hoe laat is de straat dicht?', 'Tot 19u.']]);
+  assert.equal(JSON.stringify(lijst).includes('jan@voorbeeld.test'), false);
+  // algemene FAQ (zonder werf)
+  await patch(g, { projectId: null });
+  assert.equal((await anon.call('/api/g/demo/faq')).json.length, 1);
+  await patch(g, { publiek: false, projectId: 'p-brusselsesteenweg' });
+  assert.equal((await anon.call('/api/g/demo/faq')).json.length, 0);
+});
+
+test('sluiten en verwijderen (gemeente) – andere gemeente kan niets zien', async () => {
+  const g = client(); await g.login('gemeente@voorbeeld.test');
+  const a = client(); await a.login('aannemer@bouwbedrijf.test');
+  assert.equal((await a.call('/api/admin/berichten/b-test1', { method: 'PATCH', body: { status: 'gesloten' } })).status, 200);
+  assert.equal((await a.call('/api/admin/berichten/b-test1', { method: 'DELETE' })).status, 403);
+  const o = client(); // account van 'andere' gemeente bestaat al uit eerdere test
+  assert.equal((await o.call('/api/admin/berichten/b-test1', { method: 'PATCH', body: { status: 'open' } })).status, 401);
+  assert.equal((await g.call('/api/admin/berichten/b-test1', { method: 'DELETE' })).status, 200);
+  assert.equal(server.db.berichten.some((t) => t.id === 'b-test1'), false);
+});
+
+test('bewaartermijn: oude gesloten gesprekken verdwijnen; gepubliceerde FAQ blijft zonder persoonsgegevens', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wegenwerken-ret-'));
+  const file = path.join(d, 'db.json');
+  const eerste = createApp({ dataFile: file, demo: true });
+  const oud = new Date(Date.now() - 400 * 864e5).toISOString();
+  const mk = (id, extra) => ({ id, gemeenteId: 'g-demo', projectId: null, categorie: 'vraag', tokenHash: 'h', naam: 'Piet', email: 'piet@x.test',
+    status: 'gesloten', aangemaakt: oud, bijgewerkt: oud, publiek: false, faqVraag: '', faqAntwoord: '',
+    berichten: [{ id: 'm', van: 'inwoner', auteur: '', tekst: 'persoonlijke tekst', tijdstip: oud }], ...extra });
+  eerste.db.berichten.push(
+    mk('b-oud', {}), mk('b-faq', { publiek: true, faqVraag: 'Vraag?', faqAntwoord: 'Antwoord.' }),
+    mk('b-open', { status: 'open' }), mk('b-recent', { bijgewerkt: new Date().toISOString() }));
+  eerste.saveDb();
+  const tweede = createApp({ dataFile: file, demo: true, retentionDays: 365 }); // opruimen bij opstart
+  const ids = tweede.db.berichten.map((t) => t.id).sort();
+  assert.deepEqual(ids, ['b-faq', 'b-open', 'b-recent']);
+  const faq = tweede.db.berichten.find((t) => t.id === 'b-faq');
+  assert.deepEqual([faq.naam, faq.email, faq.berichten.length, faq.faqAntwoord], ['', '', 0, 'Antwoord.']);
+  fs.rmSync(d, { recursive: true, force: true });
+});

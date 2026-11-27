@@ -72,12 +72,43 @@
       <div id="route-hint" class="hint">Voeg minstens twee adressen toe (bv. thuis en werk) om een route te kunnen opslaan.</div>
       <p class="muted">🔒 Je adressen en routes blijven op dit toestel. Onze server krijgt je locatie nooit te zien.</p>
     </section>
+    <section id="tab-vragen" class="hidden">
+      <h2 style="margin:4px 0 10px">💬 Vraag of feedback?</h2>
+      <form id="vraag-form" class="card" novalidate>
+        <div class="seg" role="radiogroup" aria-label="Soort bericht">
+          <label><input type="radio" name="v-cat" value="vraag" checked><span>❓ Vraag</span></label>
+          <label><input type="radio" name="v-cat" value="feedback"><span>💡 Feedback</span></label>
+          <label><input type="radio" name="v-cat" value="probleem"><span>⚠️ Probleem</span></label>
+        </div>
+        <label for="v-werf">Gaat over</label>
+        <select id="v-werf"></select>
+        <label for="v-tekst">Je bericht</label>
+        <textarea id="v-tekst" maxlength="1500" placeholder="Bv. Kan ik tijdens de werken nog bij mijn garage?"></textarea>
+        <label for="v-naam">Voornaam (optioneel)</label>
+        <input id="v-naam" maxlength="60" autocomplete="given-name">
+        <label for="v-mail">E-mail (optioneel)</label>
+        <input id="v-mail" type="email" maxlength="120" autocomplete="email" placeholder="Enkel als je ook per mail wil antwoord krijgen">
+        <label id="v-toest" class="check hidden"><input type="checkbox" id="v-toestemming"> Ik ga ermee akkoord dat de gemeente dit e-mailadres gebruikt om te antwoorden. Het wordt na afhandeling bewaard volgens de bewaartermijn van de gemeente.</label>
+        <input id="v-website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true" placeholder="Laat dit leeg">
+        <div id="v-fout" class="fout hidden"></div>
+        <p><button class="primary big" id="v-zend" type="submit">📨 Verstuur</button></p>
+        <p class="muted">Je hoeft geen account te maken. Het antwoord verschijnt hieronder in “Mijn berichten” op dit toestel. Geef geen gevoelige gegevens door.</p>
+      </form>
+
+      <h2 style="margin:22px 0 10px">📬 Mijn berichten</h2>
+      <div id="mijn-berichten"><p class="muted">Je hebt nog geen berichten gestuurd.</p></div>
+
+      <h2 style="margin:22px 0 10px">📚 Veelgestelde vragen</h2>
+      <div id="faq"></div>
+    </section>
+
   </main>
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="vandaag" aria-selected="true"><span class="ic">🚦</span>Vandaag</button>
     <button role="tab" data-tab="kaart" aria-selected="false"><span class="ic">🗺️</span>Kaart</button>
     <button role="tab" data-tab="plekken" aria-selected="false"><span class="ic">📍</span>Mijn plekken</button>
+    <button role="tab" data-tab="vragen" aria-selected="false"><span class="ic">💬<i class="dot hidden" id="vragen-dot"></i></span>Vragen</button>
   </nav>
 
   <script src="/vendor/leaflet/leaflet.js"></script>
