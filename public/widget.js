@@ -64,7 +64,25 @@ async function init() {
   $('#w-app').href = `/g/${cfg.slug}`;
   if (typeof L !== 'undefined') { map = baseMap('w-map', cfg); layer = L.layerGroup().addTo(map); }
   else $('#w-map').textContent = 'Kaart kon niet geladen worden.';
+  // Onderdelen kiezen via ?onderdelen=status,kaart,lijst,planning,adres,nieuwsbrief,link (standaard alles)
+  const gekozen = new URLSearchParams(location.search).get('onderdelen');
+  if (gekozen) {
+    const wil = new Set(gekozen.split(',').map((x) => x.trim()));
+    for (const [naam, sel] of Object.entries({ status: '#w-hero', kaart: '#w-map', lijst: '#w-lijst', planning: '#w-planning', adres: '#w-form', nieuwsbrief: '#w-nb', link: '#w-footer' })) {
+      if (!wil.has(naam)) $(sel).classList.add('hidden');
+    }
+  }
   $('#w-form').addEventListener('submit', controleer);
+  $('#w-nb').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = $('#w-nb-msg'); msg.classList.remove('hidden');
+    if (!$('#w-nb-toest').checked) { msg.textContent = 'Vink aan dat je de nieuwsbrief wil ontvangen.'; return meldHoogte(); }
+    try {
+      await api(`/g/${slug}/nieuwsbrief`, { method: 'POST', body: { email: $('#w-nb-mail').value, werven: 'alle', frequentie: 'direct', formaat: 'html', toestemming: true, website: $('#w-nb-website').value } });
+      msg.textContent = '📬 Bijna klaar! Bevestig je inschrijving via de mail die we net stuurden.';
+    } catch (err) { msg.textContent = err.message; }
+    meldHoogte();
+  });
   const laad = async () => { projects = await api(`/g/${slug}/projects`); render(); };
   await laad();
   const es = new EventSource(`/api/g/${slug}/events`);

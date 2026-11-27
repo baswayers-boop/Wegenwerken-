@@ -12,16 +12,22 @@
 </head>
 <body>
   <header class="top">
-    <h1><img id="logo" class="logo hidden" alt=""><span id="titel">🚧 Wegenwerken</span></h1>
-    <a href="/beheer">Beheer</a>
+    <h1><img id="logo" class="logo hidden" alt=""><span id="titel">🚧 Wegenwerker</span></h1>
+    <span><a href="/?kies=1" id="andere-gemeente" class="hidden">Andere gemeente</a> <a href="/beheer">Beheer</a></span>
   </header>
   <div class="toast-wrap" id="toasts" aria-live="polite"></div>
 
   <main>
     <section id="tab-vandaag">
-      <div id="notif-box" class="hint hidden">
-        🔔 Wil je een melding zodra er iets verandert op jouw route?
-        <button class="ghost" id="notif-btn" style="margin-top:8px">Meldingen aanzetten</button>
+      <div id="notif-box" class="card hidden">
+        <h3>🔔 Mogen we je een pushmelding sturen?</h3>
+        <p class="muted">Bij een wijziging op jouw route of in jouw buurt (bv. een straat die plots afgesloten is). We sturen niets anders. Je kan dit altijd wijzigen.</p>
+        <p id="notif-ios" class="hint hidden">Op iPhone werkt dit enkel als je de app eerst toevoegt aan je beginscherm (deelknop → “Zet op beginscherm”).</p>
+        <div class="keuze">
+          <button class="primary big" id="push-ja">🔔 Ja, stuur me meldingen</button>
+          <button class="ghost big" id="push-nieuwsbrief">📰 Liever een nieuwsbrief per e-mail</button>
+          <button class="ghost big" id="push-nee">Nee, ik kijk zelf in de app</button>
+        </div>
       </div>
       <div id="hero"></div>
       <div id="routekaarten" class="route-scroll"></div>
@@ -85,6 +91,27 @@
         <p><button class="primary big" id="r-save" type="submit">✔ Route opslaan</button></p>
       </form>
       <div id="route-hint" class="hint">Voeg minstens twee adressen toe (bv. thuis en werk) om een route te kunnen opslaan.</div>
+      <h2 style="margin:22px 0 10px">🔔 Meldingen en nieuwsbrief</h2>
+      <div class="card" id="meldingen-kaart">
+        <h3>Pushmeldingen</h3>
+        <p id="push-status" class="muted"></p>
+        <p><button class="ghost" id="push-wissel"></button></p>
+        <p class="muted">Je toestel geeft enkel door <em>welke werven</em> je volgt, nooit je adres of route.</p>
+      </div>
+      <form class="card" id="nb-form" novalidate>
+        <h3>📰 Nieuwsbrief per e-mail of PDF</h3>
+        <p class="muted">Geen app nodig: we mailen je de nieuwste info. Afmelden kan met één klik.</p>
+        <label for="nb-mail">E-mailadres</label><input id="nb-mail" type="email" maxlength="120" autocomplete="email">
+        <label>Welke werven?</label>
+        <div class="seg twee"><label><input type="radio" name="nb-scope" value="alle" checked><span>Alle werven</span></label>
+          <label><input type="radio" name="nb-scope" value="mijn"><span>Enkel mijn route/buurt</span></label></div>
+        <div class="row"><div><label for="nb-freq">Hoe vaak?</label><select id="nb-freq"><option value="direct">Bij elke update</option><option value="dagelijks">Dagelijks overzicht</option><option value="wekelijks">Wekelijks overzicht</option></select></div>
+          <div><label for="nb-formaat">Formaat</label><select id="nb-formaat"><option value="html">E-mail (HTML)</option><option value="pdf">PDF als bijlage</option></select></div></div>
+        <label class="check"><input type="checkbox" id="nb-toest"> Ik wil de nieuwsbrief over wegenwerken ontvangen. Ik krijg eerst een mail om mijn inschrijving te bevestigen.</label>
+        <input id="nb-website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true" placeholder="Laat dit leeg">
+        <div id="nb-fout" class="fout hidden"></div><div id="nb-klaar" class="hint hidden"></div>
+        <p><button class="primary big" type="submit">📨 Schrijf me in</button></p>
+      </form>
       <p class="muted">🔒 Je adressen en routes blijven op dit toestel. Onze server krijgt je locatie nooit te zien.</p>
     </section>
     <section id="tab-vragen" class="hidden">

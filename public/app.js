@@ -357,7 +357,7 @@ function toast(msg) {
 }
 function meld(msg) {
   toast(msg);
-  if ('Notification' in window && Notification.permission === 'granted') {
+  if (voorkeur.push !== 'ja' && voorkeur.push !== 'nee' && 'Notification' in window && Notification.permission === 'granted') {
     try { new Notification('Wegenwerken', { body: msg, icon: '/icon.svg' }); } catch { /* sommige mobiele browsers */ }
   }
 }
@@ -373,9 +373,101 @@ function controleerWijzigingen(eerste) {
   }
   store.set('wi.seen.' + slug, seen);
 }
-function notifKnop() {
-  const kan = 'Notification' in window && Notification.permission === 'default' && (data.routes.length || data.plekken.length);
+// ---------- pushmeldingen: eerst vragen, dan pas inschakelen ----------
+const pushKan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const sleutelNaarBytes = (b64u) => Uint8Array.from(atob(b64u.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+let voorkeur = { push: 'onbeslist' }; // onbeslist | ja | nee | geweigerd
+
+const bewaarVoorkeur = () => store.set('wi.v2.voorkeur.' + slug, voorkeur);
+
+// Enkel de werf-id's die voor dit toestel relevant zijn: de locatie zelf blijft op het toestel.
+function relevanteWerven() {
+  return projects.filter((p) => p.huidig.status !== 'afgerond')
+    .filter((p) => data.routes.some((r) => nabijRoute(r.punten, p)) || data.plekken.some((pl) => nabijAdres(pl, p))).map((p) => p.id);
+}
+
+async function pushSynchroniseren(forceer = false) {
+  if (voorkeur.push !== 'ja' || !pushKan()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) { voorkeur.push = 'onbeslist'; bewaarVoorkeur(); return; }
+    const ids = relevanteWerven().sort();
+    const sleutel = ids.join(',');
+    if (!forceer && store.get('wi.v2.pushids.' + slug, null) === sleutel) return;
+    await api(`/g/${slug}/push`, { method: 'POST', body: { subscription: sub.toJSON(), werfIds: ids } });
+    store.set('wi.v2.pushids.' + slug, sleutel);
+  } catch { /* volgende keer opnieuw */ }
+}
+
+async function pushActiveren() {
+  if (!pushKan()) { toast('Dit toestel of deze browser ondersteunt geen pushmeldingen.'); return false; }
+  const toestemming = await Notification.requestPermission();
+  if (toestemming !== 'granted') { voorkeur.push = 'geweigerd'; bewaarVoorkeur(); renderMeldingen(); toast('Meldingen zijn geblokkeerd in je browser. Je kan dat wijzigen in de sitesettings.'); return false; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await api(`/g/${slug}/push/sleutel`);
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: sleutelNaarBytes(publicKey) });
+    voorkeur.push = 'ja'; bewaarVoorkeur();
+    await pushSynchroniseren(true);
+    toast('🔔 Pushmeldingen staan aan.');
+    return true;
+  } catch (e) { toast('Pushmeldingen aanzetten is niet gelukt: ' + e.message); return false; }
+}
+
+async function pushUitschakelen() {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) { await api(`/g/${slug}/push`, { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
+  } catch { /* niets te doen */ }
+  voorkeur.push = 'nee'; bewaarVoorkeur(); store.set('wi.v2.pushids.' + slug, null);
+}
+
+function notifKnop() { // de toestemmingsvraag op het startscherm
+  const kan = voorkeur.push === 'onbeslist' && pushKan() && (data.routes.length || data.plekken.length);
   $('#notif-box').classList.toggle('hidden', !kan);
+  $('#notif-ios').classList.toggle('hidden', !(isIos() && !standalone()));
+}
+
+function renderMeldingen() {
+  const tekst = { ja: '✅ Aan: je krijgt een melding bij wijzigingen op je route of in je buurt.', nee: 'Uit. Je ziet wijzigingen enkel als je de app opent.',
+    geweigerd: '🚫 Geblokkeerd in je browser. Zet meldingen aan in de sitesettings van je browser en probeer opnieuw.', onbeslist: 'Nog niet ingesteld.' };
+  $('#push-status').textContent = pushKan() ? tekst[voorkeur.push] : 'Dit toestel ondersteunt geen pushmeldingen. Gebruik de nieuwsbrief hieronder.';
+  const knop = $('#push-wissel');
+  knop.classList.toggle('hidden', !pushKan());
+  knop.textContent = voorkeur.push === 'ja' ? 'Pushmeldingen uitzetten' : 'Pushmeldingen aanzetten';
+  knop.onclick = async () => { if (voorkeur.push === 'ja') await pushUitschakelen(); else await pushActiveren(); renderMeldingen(); notifKnop(); };
+}
+
+// ---------- nieuwsbrief ----------
+async function nieuwsbriefInschrijven(e) {
+  e.preventDefault();
+  toonFout('#nb-fout', ''); $('#nb-klaar').classList.add('hidden');
+  if (!$('#nb-toest').checked) return toonFout('#nb-fout', 'Vink aan dat je de nieuwsbrief wil ontvangen.');
+  const mijn = document.querySelector('input[name=nb-scope]:checked').value === 'mijn';
+  const werven = mijn ? relevanteWerven() : 'alle';
+  if (mijn && !werven.length) return toonFout('#nb-fout', 'Voeg eerst een adres of route toe, of kies “Alle werven”.');
+  try {
+    await api(`/g/${slug}/nieuwsbrief`, { method: 'POST', body: { email: $('#nb-mail').value, werven, frequentie: $('#nb-freq').value, formaat: $('#nb-formaat').value, toestemming: true, website: $('#nb-website').value } });
+    $('#nb-klaar').textContent = '📬 Bijna klaar! We stuurden een mail om je inschrijving te bevestigen. Controleer ook je spam.';
+    $('#nb-klaar').classList.remove('hidden');
+  } catch (err) { toonFout('#nb-fout', err.message); }
+}
+
+async function volgNieuwsbriefLinks() {
+  const q = new URLSearchParams(location.search);
+  const bevestig = q.get('bevestig'), afmeld = q.get('afmelden');
+  if (!bevestig && !afmeld) return false;
+  history.replaceState(null, '', location.pathname);
+  try {
+    if (bevestig) { await api(`/g/${slug}/nieuwsbrief/bevestig/${encodeURIComponent(bevestig)}`, { method: 'POST', body: {} }); toast('✅ Je inschrijving op de nieuwsbrief is bevestigd.'); }
+    else { const [id, code] = afmeld.split('.'); await api(`/g/${slug}/nieuwsbrief/afmelden`, { method: 'POST', body: { id, code } }); toast('Je bent afgemeld van de nieuwsbrief. Tot ziens!'); }
+  } catch { toast('Deze link is ongeldig of al gebruikt.'); }
+  showTab('plekken');
+  return true;
 }
 
 // ---------- tabs & data ----------
@@ -387,7 +479,7 @@ function showTab(naam) {
   window.scrollTo(0, 0);
 }
 function renderAll() {
-  renderVandaag(); renderPlekken(); renderVragen(); renderAgenda(); notifKnop();
+  renderVandaag(); renderPlekken(); renderVragen(); renderAgenda(); renderMeldingen(); notifKnop();
   $('#legend').innerHTML = Object.keys(STATUS).map(statusBadge).join('');
   tekenKaart(layerK, mapK);
 }
@@ -397,18 +489,28 @@ async function laad(eerste = false) {
     [projects, algemeneFaq] = await Promise.all([api(`/g/${slug}/projects`), api(`/g/${slug}/faq`)]);
     controleerWijzigingen(eerste);
     renderAll();
+    pushSynchroniseren();
   } catch (e) { toast('Kon gegevens niet laden: ' + e.message); }
 }
 
 async function kiesGemeente() {
   const m = location.pathname.match(/^\/g\/([a-z0-9-]+)/);
+  const q = new URLSearchParams(location.search);
   if (m) return m[1];
-  const q = new URLSearchParams(location.search).get('g');
-  if (q) return q;
+  if (q.get('g')) return q.get('g');
   const lijst = await api('/gemeenten');
-  if (lijst.length === 1) return lijst[0].slug;
-  document.querySelector('main').innerHTML = `<div class="card"><h2>Kies je gemeente</h2>${
-    lijst.map((g) => `<p><a class="btn" href="/g/${esc(g.slug)}">${esc(g.naam)}</a></p>`).join('') || '<p>Er zijn nog geen gemeenten.</p>'}</div>`;
+  const laatste = store.get('wi.laatste', null);
+  if (!q.get('kies')) {
+    if (lijst.length === 1) return lijst[0].slug;
+    if (laatste && lijst.some((g) => g.slug === laatste)) return laatste; // onthoud de gemeente (standalone app "Wegenwerker")
+  }
+  document.querySelector('main').innerHTML = `<div class="card"><h2>🚧 Kies je gemeente</h2>
+    <input id="zoek-gemeente" placeholder="Zoek je gemeente…" aria-label="Zoek je gemeente" autofocus>
+    <div id="gemeenten-lijst">${lijst.map((g) => `<p><a class="btn" style="display:block" href="/g/${esc(g.slug)}" data-slug="${esc(g.slug)}">${esc(g.naam)}</a></p>`).join('') || '<p>Er zijn nog geen gemeenten.</p>'}</div></div>`;
+  $('#zoek-gemeente')?.addEventListener('input', (e) => {
+    const t = e.target.value.toLowerCase();
+    document.querySelectorAll('#gemeenten-lijst a').forEach((a) => a.parentElement.classList.toggle('hidden', !a.textContent.toLowerCase().includes(t)));
+  });
   return null;
 }
 
@@ -422,6 +524,9 @@ async function init() {
   data = store.get('wi.v2.' + slug, { plekken: [], routes: [] });
   seen = store.get('wi.seen.' + slug, {});
   tickets = store.get('wi.v2.msgs.' + slug, []);
+  voorkeur = store.get('wi.v2.voorkeur.' + slug, { push: 'onbeslist' });
+  store.set('wi.laatste', slug);
+  api('/gemeenten').then((l) => { if (l.length > 1) $('#andere-gemeente').classList.remove('hidden'); }).catch(() => {});
 
   if (heeftKaart) {
     mapV = baseMap('map-v', cfg); layerV = L.layerGroup().addTo(mapV);
@@ -458,11 +563,15 @@ async function init() {
   $('#v-mail').addEventListener('input', () => $('#v-toest').classList.toggle('hidden', !$('#v-mail').value.trim()));
   document.addEventListener('submit', (e) => { const f = e.target.closest('form[data-reactie]'); if (f) { e.preventDefault(); reactieVerzenden(f); } });
   $('#route-form').addEventListener('submit', routeBewaren);
-  $('#notif-btn').onclick = async () => { await Notification.requestPermission(); notifKnop(); };
+  $('#push-ja').onclick = async () => { await pushActiveren(); renderMeldingen(); notifKnop(); };
+  $('#push-nee').onclick = () => { voorkeur.push = 'nee'; bewaarVoorkeur(); renderMeldingen(); notifKnop(); };
+  $('#push-nieuwsbrief').onclick = () => { voorkeur.push = 'nee'; bewaarVoorkeur(); renderMeldingen(); notifKnop(); showTab('plekken'); setTimeout(() => $('#nb-form').scrollIntoView({ behavior: 'smooth' }), 100); };
+  $('#nb-form').addEventListener('submit', nieuwsbriefInschrijven);
 
   await laad(true);
   await laadBerichten();
-  const herstelDoorgevoerd = await volgHerstelLink();
+  const nbLink = await volgNieuwsbriefLinks();
+  const herstelDoorgevoerd = (await volgHerstelLink()) || nbLink;
   if (!herstelDoorgevoerd && !data.plekken.length && !new URLSearchParams(location.search).get('werf')) showTab('plekken');
   volgDeepLink();
   const es = new EventSource(`/api/g/${slug}/events`);

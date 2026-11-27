@@ -38,6 +38,14 @@ In productie bestaan er geen demo-accounts. Zet de server achter HTTPS (reverse 
 - Elke update bewaart wie ze publiceerde (naam + bedrijf, altijd van het account, niet van de client).
 - Alles is per gemeente afgeschermd (multi-tenant): een account ziet nooit data van een andere gemeente. Dit staat in `test/api.test.js`.
 
+## Meldingen, nieuwsbrief en integratie
+
+- **Pushmeldingen (Web Push):** de app **vraagt eerst** of pushmeldingen zijn toegestaan (ja / liever nieuwsbrief / nee) en onthoudt dat per toestel; altijd te wijzigen onder *Mijn plekken*. Het toestel berekent zelf welke werven bij hem horen en geeft enkel die werf-id's door: de server kent geen adres of route. Werkt zonder app store; op iPhone enkel na “Zet op beginscherm”.
+- **Nieuwsbrief:** inschrijven in de app of widget (dubbele opt-in), kiezen voor *bij elke update*, *dagelijks* of *wekelijks overzicht*, en voor **HTML-mail of PDF-bijlage**. Afmelden met één klik (ook via de mailclient). De gemeente stuurt daarnaast eigen nieuwsbrieven (met test naar jezelf) in `Beheer → Nieuwsbrief`.
+- **SSO** voor medewerkers via OpenID Connect (Entra ID, ADFS, Keycloak…), **activiteitenlogboek**, en een Docker-set-up: zie [`docs/IT-OMGEVING.md`](docs/IT-OMGEVING.md).
+- **Standalone én module:** de app werkt als “Wegenwerker” waarin je je gemeente kiest, én als module in een bestaande gemeente-app of website (WebView, GeoJSON/JSON/iCal/SSE, deep links). Zie [`docs/INTEGRATIE.md`](docs/INTEGRATIE.md), met het onderzoek naar bestaande gemeente-apps in Vlaanderen.
+- **Snelle updates:** in het beheer vult één tik een standaardtekst in (“Eén rijstrook vrij”, “Afgesloten tot 17u”, …) of herhaalt de vorige update.
+
 ## Wachtwoord vergeten en e-mail
 
 - **Gemeente en aannemer:** “Wachtwoord vergeten?” op de aanmeldpagina. Het antwoord is altijd hetzelfde, ook voor onbekende adressen (geen account-enumeratie). De link is 1 uur geldig en eenmalig; na een reset word je overal afgemeld en krijg je een melding van de wijziging. Een niet-geaccepteerde uitnodiging krijgt een nieuwe uitnodiging. Aanvragen worden afgeremd per ip en per adres.
@@ -106,7 +114,11 @@ Werfleider/aannemer ──(sessie)──▶ server.js ──SSE /api/g/<slug>/ev
 server.js         HTTP, API, SSE, statische bestanden, CSP
 lib/auth.js       scrypt, sessies, rem op aanmelden
 lib/store.js      JSON-opslag, gemeenten aanmaken
-lib/mail.js       SMTP-client zonder dependencies
+lib/mail.js       SMTP-client zonder dependencies (HTML, bijlagen)
+lib/pdf.js        PDF-generator zonder dependencies
+lib/webpush.js    Web Push (VAPID + RFC 8291), lib/push.js routes
+lib/oidc.js       OpenID Connect, lib/sso.js routes
+lib/nieuwsbrief.js nieuwsbrief (HTML/PDF, overzichten)
 lib/seed.js       demodata
 scripts/          create-gemeente
 public/           inwoners-app (index/app), widget (embed*, widget.js), beheer.*, PWA (sw.js, manifest)

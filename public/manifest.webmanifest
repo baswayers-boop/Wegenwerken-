@@ -1,6 +1,6 @@
 {
-  "name": "Wegenwerken – mijn route",
-  "short_name": "Wegenwerken",
+  "name": "Wegenwerker – wegenwerken in jouw gemeente",
+  "short_name": "Wegenwerker",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b5cad",

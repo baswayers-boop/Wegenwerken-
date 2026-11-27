@@ -26,7 +26,19 @@ async function start() {
   const reset = new URLSearchParams(location.search).get('reset');
   if (invite) return startInvite(invite);
   if (reset) return startReset(reset);
-  try { me = await api('/auth/me'); enter(); } catch { showLogin(); }
+  if (new URLSearchParams(location.search).get('sso') === 'fout') { toast('Aanmelden met SSO is niet gelukt. Controleer of je werkaccount toegang heeft, of vraag het na bij je ICT-dienst.'); history.replaceState(null, '', '/beheer'); }
+  try { me = await api('/auth/me'); enter(); } catch { showLogin(); ssoKnop(); }
+}
+
+// SSO-knop tonen als de gemeente (via ?g=slug of de laatst gebruikte) eenmalige aanmelding heeft ingesteld.
+async function ssoKnop() {
+  let slug = new URLSearchParams(location.search).get('g');
+  try { slug = slug || localStorage.getItem('wi.beheer.slug'); } catch { /* ignore */ }
+  if (!slug) return;
+  try {
+    const g = await api('/g/' + encodeURIComponent(slug));
+    if (g.ssoActief) { $('#sso-knop').href = `/api/auth/sso/${encodeURIComponent(slug)}/start`; $('#sso-knop').textContent = `🔐 Aanmelden met SSO – ${g.naam}`; show('#sso-rij', true); }
+  } catch { /* geen SSO */ }
 }
 function showLogin() { show('#v-login', true); show('#v-vergeten', false); show('#v-reset', false); show('#v-invite', false); show('#v-app', false); show('#logout', false); $('#wie').textContent = ''; }
 
@@ -72,6 +84,7 @@ async function startInvite(token) {
 }
 
 async function enter() {
+  try { localStorage.setItem('wi.beheer.slug', me.gemeente.slug); } catch { /* ignore */ }
   show('#v-login', false); show('#v-app', true); show('#logout', true);
   pasThemaToe(me.gemeente);
   $('#titel').textContent = `🦺 ${me.gemeente.naam}`;
@@ -92,7 +105,7 @@ async function enter() {
 function renderTabs() {
   const n = berichten.filter((b) => b.status === 'open').length;
   const tabs = [['werven', '🚧 Werven'], ['berichten', `💬 Berichten${n ? ` <span class="statuschip nieuw">${n}</span>` : ''}`]];
-  if (isGemeente()) tabs.push(['team', '👥 Team & toegang'], ['site', '🌐 Website & instellingen']);
+  if (isGemeente()) tabs.push(['nieuwsbrief', '📰 Nieuwsbrief'], ['team', '👥 Team & toegang'], ['site', '🌐 Website & instellingen']);
   $('#tabs-top').innerHTML = tabs.map(([k, l]) => `<button role="tab" data-tabgo="${k}" aria-selected="${k === tab}">${l}</button>`).join('');
 }
 
@@ -101,10 +114,11 @@ async function laadAlles() {
   users = isGemeente() ? await api('/admin/users') : [];
 }
 function renderTab() {
-  for (const t of ['werven', 'berichten', 'team', 'site']) show('#p-' + t, t === tab);
+  for (const t of ['werven', 'berichten', 'nieuwsbrief', 'team', 'site']) show('#p-' + t, t === tab);
   document.querySelectorAll('#tabs-top button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tabgo === tab)));
   if (tab === 'werven') renderWerven();
   if (tab === 'berichten') renderBerichten();
+  if (tab === 'nieuwsbrief') renderNieuwsbrief();
   if (tab === 'team') renderTeam();
   if (tab === 'site') renderSite();
 }
@@ -136,6 +150,8 @@ function renderDetail(p) {
       <div class="muted">${esc(p.straat)} ${p.start ? '· ' + esc(p.start) : ''}${p.einde ? ' → ' + esc(p.einde) : ''}</div>
       <h3 style="margin-top:16px">Status vandaag doorgeven</h3>
       <form id="u-form">
+        <label>Snel invullen</label>
+        <div class="kleurstaal">${SJABLONEN.map((t) => `<button type="button" data-sjabloon="${t.id}">${esc(t.label)}</button>`).join('')}${p.updates.length ? '<button type="button" data-sjabloon="herhaal">↺ Herhaal vorige update</button>' : ''}</div>
         <label for="u-status">Status</label>
         <select id="u-status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${(p.huidig.status === 'gepland' ? 'actief' : p.huidig.status) === k ? ' selected' : ''}>${v.icoon} ${esc(v.label)}</option>`).join('')}</select>
         <label for="u-bericht">Wat is de situatie? (zichtbaar voor inwoners)</label>
@@ -327,6 +343,36 @@ function renderBerichtLijst(el) {
       : '<div class="card"><p class="muted">Geen berichten in deze weergave.</p></div>'}`;
 }
 
+// ---------- nieuwsbrief ----------
+async function renderNieuwsbrief() {
+  const el = $('#p-nieuwsbrief');
+  let st = { bevestigd: 0, wachtend: 0, frequentie: {}, formaat: {} };
+  try { st = await api('/admin/nieuwsbrief'); } catch (e) { fail(e); }
+  el.innerHTML = `<div class="card"><h2>📰 Abonnees</h2>
+      <p><strong>${st.bevestigd}</strong> bevestigde abonnees <span class="muted">(${st.wachtend} wachten op bevestiging)</span></p>
+      <p class="muted">Direct: ${st.frequentie.direct || 0} · Dagelijks: ${st.frequentie.dagelijks || 0} · Wekelijks: ${st.frequentie.wekelijks || 0} · E-mail: ${st.formaat.html || 0} · PDF: ${st.formaat.pdf || 0}</p>
+      <p class="muted">Inwoners schrijven zich in via de app of de widget (met bevestiging via e-mail) en krijgen automatisch een bericht bij elke update die ze volgen. Elke mail bevat een afmeldlink.</p></div>
+    <form class="card" id="nb-stuur"><h2>✍️ Nieuwsbrief opstellen</h2>
+      <p class="muted">Een extra bericht naar alle bevestigde abonnees, in hun eigen formaat (e-mail of PDF).</p>
+      <label for="nb-onderwerp">Onderwerp</label><input id="nb-onderwerp" maxlength="150" required>
+      <label for="nb-tekst">Tekst (laat een lege regel tussen alinea's)</label><textarea id="nb-tekst" maxlength="5000" style="min-height:160px" required></textarea>
+      <label class="check"><input type="checkbox" id="nb-werven" checked> Voeg de actuele werven en de planning van de komende weken toe</label>
+      <div class="row" style="margin-top:12px"><button class="ghost" type="button" data-nb="test">📧 Stuur test naar mezelf</button>
+        <button class="primary" type="button" data-nb="stuur">📨 Verstuur naar ${st.bevestigd} abonnees</button></div></form>
+    <div class="card"><h3>🗑 Abonnee verwijderen (recht op uitwissing)</h3>
+      <div class="row"><input id="nb-del-mail" type="email" placeholder="e-mailadres" aria-label="E-mailadres"><button class="ghost danger" style="flex:0 0 auto" data-nb="verwijder">Verwijder</button></div></div>`;
+}
+async function nbActie(actie) {
+  if (actie === 'verwijder') {
+    const r = await api('/admin/nieuwsbrief/verwijder', { method: 'POST', body: { email: $('#nb-del-mail').value } });
+    toast(r.verwijderd ? 'Abonnee verwijderd ✔' : 'Dit adres stond niet in de lijst.'); return renderNieuwsbrief();
+  }
+  const test = actie === 'test';
+  if (!test && !confirm('Deze nieuwsbrief nu naar alle bevestigde abonnees versturen? Dit kan niet ongedaan gemaakt worden.')) return;
+  const r = await api('/admin/nieuwsbrief', { method: 'POST', body: { onderwerp: $('#nb-onderwerp').value, tekst: $('#nb-tekst').value, metWerven: $('#nb-werven').checked, test } });
+  toast(test ? 'Testmail verstuurd naar jezelf ✔' : `Verstuurd naar ${r.verzonden} abonnees ✔`);
+}
+
 // ---------- team ----------
 let laatsteLink = '';
 function renderTeam() {
@@ -349,7 +395,10 @@ function renderTeam() {
         ${u.eigenaar || u.id === me.user.id ? '' : `<div>
           ${u.uitgenodigd ? `<button class="ghost" data-reinvite="${esc(u.id)}">Nieuwe link</button>` : ''}
           <button class="ghost ${u.actief ? 'danger' : ''}" data-toggle="${esc(u.id)}" data-actief="${u.actief}">${u.actief ? 'Toegang intrekken' : 'Heractiveren'}</button></div>`}
-      </div>`).join('')}</div>`;
+      </div>`).join('')}</div>
+    <div class="card"><h2>🧾 Activiteitenlogboek</h2>
+      <p class="muted">Wie deed wat en wanneer (aanmeldingen, updates, wijzigingen). <a href="/api/admin/audit?formaat=csv">Download als CSV</a></p><div id="logboek"><p class="muted">Laden…</p></div></div>`;
+  laadLogboek();
   $('#t-form').onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -360,18 +409,83 @@ function renderTeam() {
   };
 }
 
+async function laadLogboek() {
+  const el = document.getElementById('logboek');
+  if (!el) return;
+  try {
+    const log = await api('/admin/audit');
+    el.innerHTML = log.length ? log.slice(0, 40).map((a) => `<div class="plek" style="padding:6px 0;border-top:1px solid var(--line)"><div><strong>${esc(a.actie)}</strong>
+      <div class="muted">${new Date(a.tijd).toLocaleString('nl-BE')} · ${esc(a.naam)}${a.details && Object.keys(a.details).length ? ' · ' + esc(JSON.stringify(a.details)) : ''}</div></div></div>`).join('') : '<p class="muted">Nog geen activiteit.</p>';
+  } catch { /* geen toegang */ }
+}
+
+
+// ---------- snelle updates ----------
+const SJABLONEN = [
+  { id: 'vrij', label: '✅ Geen hinder', status: 'actief', bericht: 'Geen hinder vandaag. De werken verlopen volgens planning.', omleiding: '', vertraging: 0 },
+  { id: 'strook', label: '⚠️ Eén rijstrook vrij', status: 'hinder', bericht: 'Eén rijstrook beschikbaar, verkeerslichten actief. Reken op wat vertraging.', omleiding: '', vertraging: 8 },
+  { id: 'dicht', label: '⛔ Afgesloten', status: 'afgesloten', bericht: 'Straat volledig afgesloten tot 17u. Plaatselijk verkeer enkel te voet.', omleiding: 'Volg de omleidingsborden.', vertraging: 15 },
+  { id: 'klaar', label: '🏁 Vandaag afgerond', status: 'actief', bericht: 'Werken voor vandaag afgerond. De rijbaan is weer vrij.', omleiding: '', vertraging: 0 },
+];
+function sjabloonToepassen(id) {
+  const p = projects.find((x) => x.id === openId);
+  const t = id === 'herhaal'
+    ? (p?.updates[0] && { status: p.updates[0].status, bericht: p.updates[0].bericht, omleiding: p.updates[0].omleiding, vertraging: p.updates[0].vertragingMin })
+    : SJABLONEN.find((x) => x.id === id);
+  if (!t) return;
+  $('#u-status').value = t.status; $('#u-bericht').value = t.bericht; $('#u-omleiding').value = t.omleiding || ''; $('#u-vertraging').value = t.vertraging || 0;
+  $('#u-bericht').focus();
+}
+
+// ---------- SSO-instellingen (enkel eigenaar) ----------
+async function laadSso() {
+  const el = document.getElementById('sso-kaart');
+  if (!el) return;
+  let c;
+  try { c = await api('/admin/gemeente/sso'); } catch { return; }
+  el.innerHTML = `<div class="card"><h2>🔐 Eenmalige aanmelding (SSO)</h2>
+    <p class="muted">Laat medewerkers aanmelden met hun werkaccount (Microsoft Entra ID / Azure AD, ADFS, Keycloak, …). Meervoudige verificatie, wachtwoordbeleid en het intrekken van toegang blijven bij de ICT-dienst van de gemeente. Aannemers blijven aanmelden met hun uitnodiging.</p>
+    <div class="hint">Registreer bij je identiteitsprovider een “web”-applicatie met deze <strong>redirect-URI</strong>:<br><code>${esc(c.redirectUri)}</code><br>Toegang via <code>${esc(location.origin)}/beheer?g=${esc(me.gemeente.slug)}</code></div>
+    <form id="sso-form">
+      <label for="sso-issuer">Issuer-URL (OpenID Connect)</label><input id="sso-issuer" value="${esc(c.issuer)}" placeholder="https://login.microsoftonline.com/<tenant-id>/v2.0">
+      <label for="sso-client">Client-ID (application ID)</label><input id="sso-client" value="${esc(c.clientId)}" maxlength="200">
+      <label for="sso-secret">Naam van de omgevingsvariabele met het client-secret</label><input id="sso-secret" value="${esc(c.secretEnv)}" placeholder="OIDC_GRIMBERGEN_SECRET" maxlength="60">
+      <p class="muted">Het secret zelf plaatst je ICT-dienst op de server in die variabele. Het wordt nooit in de database of in dit scherm bewaard. ${c.secretEnv ? (c.secretAanwezig ? '✅ Variabele gevonden.' : '⚠️ Variabele niet gevonden op de server.') : ''}</p>
+      <label for="sso-domeinen">Toegestane e-maildomeinen (één per regel)</label><textarea id="sso-domeinen" placeholder="gemeente.be">${esc(c.domeinen.join('\n'))}</textarea>
+      <label class="check"><input type="checkbox" id="sso-auto"${c.autoAanmaken ? ' checked' : ''}> Medewerkers met een toegestaan domein automatisch een account geven (rol: gemeente, nooit eigenaar)</label>
+      <label class="check"><input type="checkbox" id="sso-verplicht"${c.verplicht ? ' checked' : ''}> SSO verplichten voor deze domeinen (wachtwoord-aanmelden uitschakelen; de eigenaar behoudt een noodtoegang)</label>
+      <p><button class="primary" type="button" data-act="sso-opslaan">Opslaan en verbinding testen</button></p>
+      <div id="sso-resultaat"></div>
+    </form></div>`;
+}
+async function ssoOpslaan() {
+  const body = { issuer: $('#sso-issuer').value.trim(), clientId: $('#sso-client').value, secretEnv: $('#sso-secret').value.trim(),
+    domeinen: $('#sso-domeinen').value.split('\n').map((x) => x.trim()).filter(Boolean), autoAanmaken: $('#sso-auto').checked, verplicht: $('#sso-verplicht').checked };
+  const r = await api('/admin/gemeente/sso', { method: 'PUT', body });
+  $('#sso-resultaat').innerHTML = r.issuer === '' ? '<div class="hint">SSO uitgeschakeld.</div>'
+    : r.verbinding === 'ok' ? '<div class="hint">✅ Verbinding met de identiteitsprovider werkt.</div>' : `<div class="fout">Opgeslagen, maar de verbinding mislukt: ${esc(r.verbinding)}</div>`;
+  toast('SSO-instellingen opgeslagen ✔');
+}
+
+// ---------- embed-code met onderdelen ----------
+const ONDERDELEN = [['status', 'Status'], ['kaart', 'Kaart'], ['lijst', 'Lijst met werven'], ['planning', 'Planning'], ['adres', 'Adrescontrole'], ['nieuwsbrief', 'Nieuwsbrief-inschrijving'], ['link', 'Link naar de app']];
+const embedCode = (slug, gekozen) => `<script src="${location.origin}/embed.js" data-gemeente="${slug}"${gekozen.length && gekozen.length < ONDERDELEN.length ? ` data-onderdelen="${gekozen.join(',')}"` : ''} async></script>`;
+
 // ---------- website & instellingen ----------
 function renderSite() {
   const g = me.gemeente;
-  const embed = `<script src="${location.origin}/embed.js" data-gemeente="${g.slug}" async></script>`;
+  const embed = embedCode(g.slug, ONDERDELEN.map(([k]) => k));
   $('#p-site').innerHTML = `
     <div class="card"><h2>🌐 Op de website van de gemeente</h2>
       <p>Kopieer deze code in een HTML-blok op de gemeentelijke website. Bezoekers zien meteen de actuele werven, de planning, een kaart en een adrescontrole, in de huisstijl hieronder.</p>
+      <label>Welke onderdelen tonen?</label>
+      <div class="checks">${ONDERDELEN.map(([k, l]) => `<label><input type="checkbox" data-onderdeel="${k}" checked> ${esc(l)}</label>`).join('')}</div>
       <textarea class="code" id="s-code" readonly>${esc(embed)}</textarea>
       <p><button class="ghost" data-act="kopieer-code">📋 Kopieer code</button></p>
       <p class="muted">Link naar de app voor inwoners: <a href="/g/${esc(g.slug)}" target="_blank" rel="noopener">${esc(location.origin)}/g/${esc(g.slug)}</a><br>
       Agenda om te abonneren: <a href="/api/g/${esc(g.slug)}/agenda.ics">${esc(location.origin)}/api/g/${esc(g.slug)}/agenda.ics</a></p>
     </div>
+    <div id="sso-kaart"></div>
     <div class="card"><h2>🎨 Huisstijl</h2>
       <div class="hint">De presets zijn <strong>voorlopig</strong>. Voor de officiële huisstijl van de gemeente (kleurcodes, lettertype, logo) vraag je de huisstijlgids aan de communicatiedienst en vul je de waarden hieronder in.</div>
       <label>Start vanaf een voorbeeld</label>
@@ -396,6 +510,12 @@ function renderSite() {
       </form></div>
     <div class="card"><h2>Voorbeeld</h2><iframe class="preview" id="s-voorbeeld" src="/embed/${esc(g.slug)}" title="Voorbeeld van de widget"></iframe></div>`;
 
+  document.querySelectorAll('[data-onderdeel]').forEach((c) => c.addEventListener('change', () => {
+    const gekozen = [...document.querySelectorAll('[data-onderdeel]:checked')].map((x) => x.dataset.onderdeel);
+    $('#s-code').value = embedCode(g.slug, gekozen);
+    $('#s-voorbeeld').src = `/embed/${g.slug}` + (gekozen.length && gekozen.length < ONDERDELEN.length ? `?onderdelen=${gekozen.join(',')}` : '');
+  }));
+  if (me.user.eigenaar) laadSso();
   const vul = (t) => { $('#s-kleur').value = t.kleur; $('#s-accent').value = t.accent; $('#s-letter').value = t.lettertype; $('#s-radius').value = t.radius; };
   document.querySelectorAll('[data-preset]').forEach((b) => { b.onclick = () => { vul(THEMA_PRESETS[b.dataset.preset]); voorbeeld(); }; });
   // direct meekijken in de beheerpagina zelf; opslaan maakt het definitief
@@ -422,10 +542,12 @@ async function kopieer(tekst) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-fase],[data-fb],[data-tabgo],[data-open],[data-act],[data-reinvite],[data-toggle],[data-bopen],[data-bact],[data-bfilter]');
+  const t = e.target.closest('[data-nb],[data-sjabloon],[data-fase],[data-fb],[data-tabgo],[data-open],[data-act],[data-reinvite],[data-toggle],[data-bopen],[data-bact],[data-bfilter]');
   if (!t) return;
   try {
-    if (t.dataset.fase) {
+    if (t.dataset.nb) await nbActie(t.dataset.nb);
+    else if (t.dataset.sjabloon) sjabloonToepassen(t.dataset.sjabloon);
+    else if (t.dataset.fase) {
       const p = projects.find((x) => x.id === openId);
       if (t.dataset.fase === 'nieuw') { const laatste = fasen.at(-1); fasen.push({ titel: '', start: laatste ? laatste.einde : '', einde: laatste ? laatste.einde : '', hinder: 'geen', omschrijving: '' }); tekenFases(p); }
       else if (t.dataset.fase === 'weg') { fasen.splice(Number(t.dataset.i), 1); tekenFases(p); }
@@ -473,6 +595,7 @@ document.addEventListener('click', async (e) => {
         projects = projects.map((x) => (x.id === upd.id ? upd : x)); toast('Toegang opgeslagen ✔'); renderWerven(); break;
       }
       case 'kopieer-link': kopieer($('#t-link').value); break;
+      case 'sso-opslaan': await ssoOpslaan(); break;
       case 'kopieer-code': kopieer($('#s-code').value); break;
     }
   } catch (err) { fail(err); }

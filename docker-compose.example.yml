@@ -1,0 +1,20 @@
+# Voorbeeld. Zet er een reverse proxy met HTTPS voor (nginx, Traefik, Caddy, of de load balancer van de gemeente).
+services:
+  wegenwerken:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]       # enkel lokaal bereikbaar; de proxy verzorgt TLS
+    volumes: ["wegenwerken-data:/data"]
+    environment:
+      PUBLIC_URL: https://wegenwerken.jouwgemeente.be
+      TRUST_PROXY: "1"                   # enkel zetten als de proxy X-Forwarded-For betrouwbaar invult
+      RETENTION_DAYS: "365"
+      VAPID_CONTACT: beheer@jouwgemeente.be
+      MAIL_TRANSPORT: smtp
+      SMTP_HOST: smtp.jouwgemeente.be
+      SMTP_PORT: "587"
+      SMTP_SECURE: starttls
+      MAIL_FROM: "Wegenwerken <noreply@jouwgemeente.be>"
+    env_file: [wegenwerken.secrets.env]   # SMTP_USER, SMTP_PASS, OIDC_<GEMEENTE>_SECRET (niet in git!)
+volumes:
+  wegenwerken-data:

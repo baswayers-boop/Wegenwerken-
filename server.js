@@ -15,6 +15,9 @@ const auth = require('./lib/auth');
 const { loadDb, newInvite, rid } = require('./lib/store');
 const { createMailer } = require('./lib/mail');
 const zlib = require('node:zlib');
+const registreerNieuwsbrief = require('./lib/nieuwsbrief');
+const registreerPush = require('./lib/push');
+const registreerSso = require('./lib/sso');
 
 const STATUSSEN = ['gepland', 'actief', 'hinder', 'afgesloten', 'afgerond'];
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -31,7 +34,7 @@ const CSP_BASE =
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = false, trustProxy = false, retentionDays = 365, mailer = createMailer() }) {
+function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = false, trustProxy = false, retentionDays = 365, mailer = createMailer(), pushSender }) {
   const { db, save } = loadDb(dataFile, { demo });
   const limiter = auth.createLimiter();
   const streams = new Map(); // gemeenteId -> Set<res>
@@ -123,6 +126,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   const gemeenteView = (g) => ({
     slug: g.slug, naam: g.naam, land: g.land, centrum: g.centrum, zoom: g.zoom, kleur: g.kleur, websites: g.websites,
     accent: g.accent || '#f5b400', lettertype: g.lettertype || 'systeem', radius: g.radius || 'rond', logoUrl: g.logoUrl || '',
+    ssoActief: !!(g.sso?.issuer && g.sso?.clientId && (g.sso.domeinen || []).length),
   });
 
   function broadcast(gemeenteId, event, data) {
@@ -158,6 +162,15 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   const baseUrl = (req) => publicUrl || `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`;
 
   const clientIp = (req) => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress;
+
+  // ---------- hooks, audit ----------
+  const updateHooks = [];
+  const onUpdate = (fn) => updateHooks.push(fn);
+  function audit(u, actie, details = {}) {
+    db.audit.push({ tijd: new Date().toISOString(), gemeenteId: u.gemeenteId, userId: u.id, naam: u.naam, actie, details });
+    if (db.audit.length > 5000) db.audit.splice(0, db.audit.length - 5000);
+    save();
+  }
 
   // ---------- routes ----------
   const routes = [];
@@ -203,6 +216,12 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   });
 
   // -- authenticatie --
+  // Bij verplichte SSO kunnen medewerkers met een SSO-domein niet met een wachtwoord aanmelden; de eigenaar blijft
+  // een noodtoegang (break-glass) houden voor als de identiteitsprovider uitvalt.
+  const ssoVerplicht = (u) => {
+    const sso = gemeenteOf(u)?.sso;
+    return !!(sso?.verplicht && !u.eigenaar && (sso.domeinen || []).includes(u.email.split('@')[1]));
+  };
   route('POST', '/api/auth/login', async (ctx) => {
     const b = await readJson(ctx.req);
     const mail = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
@@ -214,6 +233,8 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       throw httpError(401, 'E-mail of wachtwoord klopt niet');
     }
     limiter.clear(key);
+    if (ssoVerplicht(user)) throw httpError(403, 'Je gemeente vraagt aanmelden via SSO (eenmalige aanmelding)');
+    audit(user, 'aanmelden.wachtwoord', {});
     send(ctx.res, 200, { user: userView(user), gemeente: gemeenteView(gemeenteOf(user)) },
       { 'set-cookie': startSession(ctx.req, ctx.res, user) });
   });
@@ -273,6 +294,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     };
     db.projects.push(p); save();
     broadcast(u.gemeenteId, 'project', { id: p.id });
+    audit(u, 'werf.aangemaakt', { werf: p.naam });
     send(ctx.res, 201, adminView(p));
   });
   route('PATCH', '/api/admin/projects/:id', async (ctx) => {
@@ -287,12 +309,14 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     if ('einde' in b) p.einde = datum(b.einde);
     if ('toegang' in b) p.toegang = toegangIds(u, b.toegang);
     save(); broadcast(u.gemeenteId, 'project', { id: p.id });
+    audit(u, 'werf.gewijzigd', { werf: p.naam, velden: Object.keys(b) });
     send(ctx.res, 200, adminView(p));
   });
   route('DELETE', '/api/admin/projects/:id', (ctx) => {
     const u = needGemeente(ctx);
     const p = findProject(u, ctx.params.id);
     db.projects = db.projects.filter((x) => x !== p); save();
+    audit(u, 'werf.verwijderd', { werf: p.naam });
     broadcast(u.gemeenteId, 'project', { id: p.id });
     send(ctx.res, 200, { ok: true });
   });
@@ -314,6 +338,9 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     if (p.updates.length > 365) p.updates.shift();
     save();
     broadcast(u.gemeenteId, 'update', { projectId: p.id, updateId: update.id });
+    audit(u, 'update.gepubliceerd', { werf: p.naam, status: update.status });
+    kit.publicBase = baseUrl(ctx.req);
+    for (const hk of updateHooks) Promise.resolve().then(() => hk(gemeenteOf(u), p, update)).catch((e) => console.error('Hook mislukt:', e.message));
     send(ctx.res, 201, adminView(p));
   });
 
@@ -335,6 +362,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       rol, eigenaar: false, actief: true, hash: null, salt: null, inviteHash: inv.hash, inviteExpires: inv.expires,
     };
     db.users.push(nieuw); save();
+    audit(u, 'gebruiker.uitgenodigd', { email: mail, rol });
     const link = `${baseUrl(ctx.req)}/beheer?uitnodiging=${inv.token}`;
     mailUitnodiging(nieuw, link);
     send(ctx.res, 201, { user: userView(nieuw), uitnodigingsLink: link, mailVerstuurd: mailer.live });
@@ -358,6 +386,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     if (typeof b.actief === 'boolean') {
       t.actief = b.actief;
       if (!b.actief) endSessions(t.id); // toegang direct afgesneden
+      audit(u, b.actief ? 'gebruiker.geheractiveerd' : 'gebruiker.gedeactiveerd', { email: t.email });
     }
     save();
     send(ctx.res, 200, userView(t));
@@ -407,7 +436,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       if (!Array.isArray(b.centrum) || b.centrum.length !== 2 || !b.centrum.every(Number.isFinite)) throw httpError(400, 'Ongeldig centrum');
       g.centrum = b.centrum;
     }
-    save();
+    save(); audit(u, 'instellingen.gewijzigd', { velden: Object.keys(b) });
     send(ctx.res, 200, gemeenteView(g));
   });
 
@@ -484,7 +513,7 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
     if (resetLimiter.blocked(kIp) || resetLimiter.blocked(kMail)) return ok();
     resetLimiter.fail(kIp); resetLimiter.fail(kMail);
     const u = db.users.find((x) => x.email === mail && x.actief);
-    if (u) {
+    if (u && !ssoVerplicht(u)) {
       const t = newInvite();
       if (u.hash) {
         Object.assign(u, { resetHash: t.hash, resetExpires: Date.now() + 3600e3 }); save();
@@ -720,6 +749,38 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
   const opruimTimer = setInterval(opruimen, 24 * 3600e3);
   opruimTimer.unref();
 
+  // ---------- koppelingen voor andere apps ----------
+  route('GET', '/api/g/:slug/werven.geojson', ({ req, res, params }) => {
+    const g = gemeenteOr404(params.slug), base = baseUrl(req);
+    send(res, 200, { type: 'FeatureCollection', features: db.projects.filter((p) => p.gemeenteId === g.id).map((p) => {
+      const x = huidig(p);
+      return { type: 'Feature', id: p.id,
+        geometry: { type: 'LineString', coordinates: p.geometrie.map(([la, ln]) => [ln, la]) }, // GeoJSON = [lengte, breedte]
+        properties: { id: p.id, naam: p.naam, straat: p.straat, status: x.status, bericht: x.bericht, omleiding: x.omleiding, vertragingMin: x.vertragingMin,
+          bijgewerkt: x.tijdstip, start: p.start, einde: p.einde, url: `${base}/g/${g.slug}?werf=${p.id}` } };
+    }) }, { 'content-type': 'application/geo+json; charset=utf-8' });
+  });
+
+  route('GET', '/api/admin/audit', (rq) => {
+    const u = needGemeente(rq);
+    const lijst = db.audit.filter((a) => a.gemeenteId === u.gemeenteId).slice(-500).reverse();
+    if (rq.url.searchParams.get('formaat') === 'csv') {
+      const cel = (v) => `"${String(typeof v === 'object' ? JSON.stringify(v) : v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`; // CSV-injectie voorkomen
+      rq.res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="logboek.csv"' });
+      return rq.res.end(['tijd,gebruiker,actie,details', ...lijst.map((a) => [a.tijd, a.naam, a.actie, a.details].map(cel).join(','))].join('\r\n'));
+    }
+    send(rq.res, 200, lijst);
+  });
+
+  const kit = {
+    db, save, route, send, readJson, httpError, tekst, email, datum, auth, mailer, gemeenteOr404, gemeenteBySlug, gemeenteOf, needUser, needGemeente,
+    baseUrl, clientIp, huidig, broadcast, audit, onUpdate, startSession, endSessions, userView, gemeenteView,
+    opties: { pushSender, secureCookies }, publicBase: publicUrl, expose: {},
+  };
+  registreerNieuwsbrief(kit);
+  registreerPush(kit);
+  registreerSso(kit);
+
   // ---------- statische bestanden ----------
   function frameAncestors(gemeente) {
     if (!gemeente) return "'none'";
@@ -810,7 +871,10 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) {
         // Mutaties enkel vanaf dezelfde origin (naast SameSite=Strict en JSON-only).
-        if (req.method !== 'GET' && req.headers.origin) {
+        // Publieke leesroutes mogen door andere apps/websites gelezen worden (geen cookies, geen schrijfrechten).
+        if (req.method === 'GET' && /^\/api\/g\/[a-z0-9-]+(\/(projects|faq|werven\.geojson|agenda\.ics|events))?$/.test(url.pathname)) res.setHeader('access-control-allow-origin', '*');
+        const eenKlik = /^\/api\/g\/[a-z0-9-]+\/nieuwsbrief\/afmelden\/[\w-]+\/[\w-]+$/.test(url.pathname); // mailclients sturen een eigen/geen Origin; de link zelf is het geheim
+        if (req.method !== 'GET' && req.headers.origin && !eenKlik) {
           let ok = false;
           try { ok = new URL(req.headers.origin).host === req.headers.host; } catch { /* ongeldig */ }
           if (!ok) throw httpError(403, 'Origin niet toegestaan');
@@ -835,8 +899,9 @@ function createApp({ dataFile, demo = false, publicUrl = '', secureCookies = fal
       send(res, status, { error: status === 500 ? 'Interne fout' : e.message });
     }
   });
-  server.on('close', () => { clearInterval(opruimTimer); for (const set of streams.values()) for (const c of set) c.end(); });
+  server.on('close', () => { clearInterval(opruimTimer); kit.expose.stopNieuwsbrief?.(); for (const set of streams.values()) for (const c of set) c.end(); });
   server.db = db; // voor tests en CLI
+  server.expose = kit.expose;
   server.saveDb = save;
   return server;
 }

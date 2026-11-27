@@ -159,3 +159,8 @@ input, select, textarea { border-radius: calc(var(--radius) * .65); }
 
 a.btn-link { display: inline-block; text-decoration: none; padding: 10px 14px; border: 1px solid var(--line); border-radius: calc(var(--radius) * .7); color: var(--text); margin: 4px 4px 0 0; }
 details.card summary { cursor: pointer; }
+
+.keuze { display: grid; gap: 8px; }
+button.big.ghost { width: 100%; padding: 14px; }
+header.top a { margin-left: 10px; }
+.card .seg.twee { margin-bottom: 6px; }

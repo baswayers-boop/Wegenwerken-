@@ -26,7 +26,14 @@
     <div id="w-map" class="map"></div>
     <div id="w-lijst" class="card"></div>
     <div id="w-planning" class="card"></div>
-    <p class="muted"><a id="w-app" target="_top" rel="noopener">📱 Open de app voor meldingen op jouw route</a></p>
+    <form id="w-nb" class="card" novalidate>
+      <h3>📰 Blijf op de hoogte per e-mail</h3>
+      <div class="row"><input id="w-nb-mail" type="email" maxlength="120" placeholder="je@e-mail.be" aria-label="E-mailadres"><button class="primary" style="flex:0 0 auto">Inschrijven</button></div>
+      <label class="check"><input type="checkbox" id="w-nb-toest"> Ik wil de nieuwsbrief over wegenwerken ontvangen (bevestiging via mail).</label>
+      <input id="w-nb-website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true" placeholder="Laat dit leeg">
+      <div id="w-nb-msg" class="hint hidden"></div>
+    </form>
+    <p id="w-footer" class="muted"><a id="w-app" target="_top" rel="noopener">📱 Open de app voor meldingen op jouw route</a></p>
   </main>
   <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/geo.js"></script>

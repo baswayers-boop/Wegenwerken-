@@ -1,5 +1,5 @@
 // Eenvoudige service worker: app-shell offline beschikbaar, API altijd live.
-const CACHE = 'wegenwerken-v2';
+const CACHE = 'wegenwerken-v3';
 const SHELL = ['/', '/styles.css', '/app.js', '/common.js', '/geo.js', '/icon.svg', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css'];
 
 self.addEventListener('install', (e) => {
@@ -19,4 +19,22 @@ self.addEventListener('fetch', (e) => {
       return r;
     }).catch(() => caches.match(e.request))
   );
+});
+
+// ---- pushmeldingen ----
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { titel: 'Wegenwerken', tekst: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(String(d.titel || 'Wegenwerken').slice(0, 120), {
+    body: String(d.tekst || '').slice(0, 240), icon: '/icon.svg', badge: '/icon.svg', tag: d.tag || 'wegenwerken',
+    data: { url: typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/' },   // enkel relatieve links
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((lijst) => {
+    const open = lijst.find((c) => c.url.startsWith(self.location.origin));
+    return open ? open.navigate(url).then((c) => c && c.focus()) : self.clients.openWindow(url);
+  }));
 });
