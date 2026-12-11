@@ -48,6 +48,21 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
 <main>
 <section>
   <div class="card">
+    <h2>3D-import (STL / OBJ / STEP)</h2>
+    <div class="grid">
+      <label style="grid-column:1/3">Bestand<input type="file" id="f3d" accept=".stl,.obj,.step,.stp"></label>
+      <label>Doorsnede-as<select id="sax"><option value="-1">Auto (langste richting)</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>
+      <label>Positie langs as (%)<input id="spos" value="50"></label>
+      <label>Schaal (mm per eenheid)<input id="ssc" value="1"></label>
+      <label>&nbsp;<button id="sgo">Opnieuw analyseren</button></label>
+    </div>
+    <div id="smsg" class="note"></div>
+    <svg id="ssvg" viewBox="0 0 400 220" style="height:200px;display:none"></svg>
+    <div class="row"><button id="sapply" style="display:none">Overnemen in profiel</button></div>
+    <div class="note">Voor plooiprofielen met constante doorsnede (L-, U-, Z-, hoedprofiel): de tool snijdt het model loodrecht op de lengteas en leest dikte, beenlengtes (uitwendig, profiellijn), zethoeken en binnenradius uit de doorsnede. Gaten, uitsparingen en afgeschuinde uiteinden worden niet herkend; controleer het resultaat en pas aan. STEP wordt via een CAD-kernel (occt-import-js) uit de browser geladen en heeft internet nodig; STL/OBJ werken offline.</div>
+  </div>
+
+  <div class="card">
     <h2>Materiaal &amp; proces</h2>
     <div class="grid">
       <label style="grid-column:1/3">Materiaal (database)<select id="mat"></select></label>
@@ -321,7 +336,7 @@ function segDist(p1,p2,q1,q2){
   return Math.min(pd(p1,q1,q2),pd(p2,q1,q2),pd(q1,p1,p2),pd(q2,p1,p2));
 }
 // rev=false: stationaire kant = benen 0..i ; rev=true: benen i+1..
-function stepCheck(L,A,formed,i,rev,t,alpha,V){
+function stepCheck(L,A,formed,i,rev,t,alpha,V,relax){
   const nb=A.length;
   let LL=L,AA=A.map((a,j)=>formed[j]?a:0),ii=i,tgt=A[i];
   if(rev){LL=[...L].reverse();AA=[...AA].reverse().map(a=>-a);ii=nb-1-i;tgt=-A[i]}
@@ -335,7 +350,7 @@ function stepCheck(L,A,formed,i,rev,t,alpha,V){
   const tn=Math.tan(rad(alpha));let ok=true,why='',warn='';
   for(let k=0;k<Q0.length-1&&ok;k++)for(let n=0;n<=20;n++){
     const f=n/20,x=Q0[k][0]+(Q0[k+1][0]-Q0[k][0])*f,y=Q0[k][1]+(Q0[k+1][1]-Q0[k][1])*f;
-    if(y<-0.6*t){ if(Math.abs(x)<V/2+10){ok=false;why='Flens zakt in de matrijs (stuk moet gekeerd worden)';break} else warn='Gekeerd stuk: flens hangt onder tafelniveau, buiten de matrijs – controleer vrije ruimte'}
+    if(y<-0.6*t){ if(Math.abs(x)<V/2+10){if(relax){warn='Gekeerd stuk: flens hangt in het matrijsgebied – smalle/speciale matrijs of aangepaste opspanning nodig'}else{ok=false;why='Flens zakt in de matrijs (stuk moet gekeerd worden)';break}} else warn='Gekeerd stuk: flens hangt onder tafelniveau, buiten de matrijs – controleer vrije ruimte'}
     else if(y>0.3*t&&Math.abs(x)-y*tn<0.5){ok=false;why='Eerder gezette flens raakt het plooimes';break}
   }
   if(ok)for(let a=0;a<Q1.length-1&&ok;a++)for(let b=a+2;b<Q1.length-1;b++)
@@ -354,10 +369,10 @@ function refInfo(L,A,BD,dBD,btolA,formed,i,rev,o){
   else{u2+=(10*Math.tan(rad(TT[j])))**2;for(let q=j+1;q<ii;q++)u2+=DD[q]**2}
   return{d,u:Math.sqrt(u2),edge:j<0,from:j<0?-1:(rev?nb-1-j:j)};
 }
-function planSeq(L,A,t,alpha,V,ctx){
+function planSeq(L,A,t,alpha,V,ctx,relax){
   const nb=A.length;if(nb<1||nb>9)return{err:nb<1?'Geen zetten.':'Meer dan 9 zetten: automatisch advies niet beschikbaar (regel: eerst de buitenste zetten, dan naar binnen; zetten met zelfde richting groeperen).'};
   const sg=A.map(a=>a>0?1:-1),pre=[0];L.forEach(l=>pre.push(pre[pre.length-1]+l));const tot=pre[L.length];
-  const cache={},chk=(mask,i,rev)=>{const k=mask*32+i*2+(rev?1:0);if(!(k in cache))cache[k]=stepCheck(L,A,A.map((_,j)=>!!(mask>>j&1)),i,rev,t,alpha,V);return cache[k]};
+  const cache={},chk=(mask,i,rev)=>{const k=mask*32+i*2+(rev?1:0);if(!(k in cache))cache[k]=stepCheck(L,A,A.map((_,j)=>!!(mask>>j&1)),i,rev,t,alpha,V,relax);return cache[k]};
   let layer=new Map([['0|0|-1',{c:0,mask:0,sg:0,side:-1,prev:null}]]);
   for(let step=0;step<nb;step++){const nx=new Map();
     for(const nd of layer.values())for(let i=0;i<nb;i++){if(nd.mask>>i&1)continue;
@@ -365,7 +380,7 @@ function planSeq(L,A,t,alpha,V,ctx){
         const formed=A.map((_,j)=>!!(nd.mask>>j&1)),ref=refInfo(L,A,ctx.BD,ctx.dBD,ctx.btol,formed,i,rev,ctx.o);
         const stat=rev?tot-pre[i+1]:pre[i+1];
         const flip=nd.sg&&nd.sg!==sg[i];
-        const c=nd.c+(flip?20:0)+(nd.side>=0&&nd.side!==(rev?1:0)?3:0)+(stat<tot-stat?1:0)+(r.warn?15:0)+ref.u*5+0.0001*i;
+        const c=nd.c+(flip?20:0)+(nd.side>=0&&nd.side!==(rev?1:0)?3:0)+(stat<tot-stat?1:0)+(r.warn?(relax&&/matrijsgebied/.test(r.warn)?40:15):0)+ref.u*5+0.0001*i;
         const mask=nd.mask|1<<i,key=mask+'|'+sg[i]+'|'+(rev?1:0),old=nx.get(key);
         if(!old||c<old.c)nx.set(key,{c,mask,sg:sg[i],side:rev?1:0,prev:nd,i,rev,r,ref,flip,formed});}}
     layer=nx;if(!layer.size)return{err:'Geen haalbare volgorde gevonden.'};}
@@ -393,18 +408,20 @@ function advise(L,A,t,r,K,V,dt,btol,srcs){
   const order=[$('punch').value,...Object.keys(PUN).filter(k=>k!==$('punch').value)];
   let used=null,res=null;const tried=[];
   for(const k of order){const pr=planSeq(L,A,t,PUN[k].a,V,ctx);tried.push([k,pr]);if(!pr.err){used=k;res=pr;break}}
-  const sel=$('punch').value;
+  const sel=$('punch').value;let relaxed=false;
+  if(!res){for(const k of order){const pr=planSeq(L,A,t,PUN[k].a,V,ctx,true);if(!pr.err){used=k;res=pr;relaxed=true;break}}}
   if(!res){addAdv('bad','Geen haalbare plooivolgorde gevonden (botsing met plooimes/tafel of zelfdoorsnijding).');$('adv').innerHTML='';$('advsum').innerHTML=`<div class="verdict v-bad">${tried[0][1].err} Ook niet met smaller plooimes (60° / gooseneck). Kies een ander profiel of opdeling (bv. zetten in 2 delen, speciaal gereedschap).</div>`;return}
   const flips=res.steps.filter(s=>s.flip).length,turns=res.steps.filter((s,k)=>k&&s.rev!==res.steps[k-1].rev).length;
   const warns=res.steps.filter(s=>s.r.warn).length;
   let msg=`Advies met <b>${PUN[used].n}</b>. Keren van het stuk (over de lengteas): <b>${flips}×</b>, omdraaien (kop-staart): <b>${turns}×</b>.`;
   let cls='v-ok';
-  if(used!==sel){cls='v-warn';msg=`Met ${PUN[sel].n} is geen haalbare volgorde: eerder gezette flenzen raken het plooimes. <b>Gebruik ${PUN[used].n}</b> – `+msg.replace(/^Advies met <b>[^<]*<\/b>\. /,'')}
+  if(relaxed){cls='v-warn';msg=`Geen standaardvolgorde mogelijk. Best haalbare volgorde met <b>${PUN[used].n}</b> vereist <b>speciaal gereedschap</b> (smalle matrijs/aangepaste opspanning) bij ${warns} stap(pen) – controleer met de plooier. `+msg.replace(/^Advies met <b>[^<]*<\/b>\. /,'')}
+  else if(used!==sel){cls='v-warn';msg=`Met ${PUN[sel].n} is geen haalbare volgorde: eerder gezette flenzen raken het plooimes. <b>Gebruik ${PUN[used].n}</b> – `+msg.replace(/^Advies met <b>[^<]*<\/b>\. /,'')}
   if(warns){cls='v-warn';msg+=` ${warns} stap(pen) met gekeerd stuk waarbij een flens onder tafelniveau hangt.`}
   const crit=srcs.filter(x=>x.g==='hoek'&&Math.abs(x.sm)*x.tol>0).sort((a,b)=>Math.abs(b.sm*b.tol)-Math.abs(a.sm*a.tol))[0];
   if(crit)msg+=` Kritische zet voor de gekozen maat: <b>${crit.n.replace(' (hoek)','')}</b> (±${fmt(Math.abs(crit.sm*crit.tol),3)} mm) – zet deze met aanslag op een gezette flens en meet de hoek na het eerste stuk.`;
   $('advsum').innerHTML=`<div class="verdict ${cls}" style="font-weight:500">${msg}</div>`;
-  addAdv(used!==sel?'warn':warns?'warn':'info',`Plooivolgorde: ${res.steps.map(x=>'Z'+(x.i+1)).join(' → ')} met ${PUN[used].n}${used!==sel?' (gekozen mes niet haalbaar)':''}; ${flips}× keren.`);
+  addAdv(relaxed||used!==sel||warns?'warn':'info',`Plooivolgorde${relaxed?' (speciaal gereedschap nodig)':''}: ${res.steps.map(x=>'Z'+(x.i+1)).join(' → ')} met ${PUN[used].n}${used!==sel?' (gekozen mes niet haalbaar)':''}; ${flips}× keren.`);
   $('adv').innerHTML='<tr><th>Stap</th><th>Zet</th><th>Stuk</th><th>Aanslag tegen</th><th class="n">Aanslag A (mm)</th><th class="n">± mm</th><th>Opmerking</th><th>Schets</th></tr>'+
    res.steps.map((st,k)=>{const i=st.i,side=st.rev?`kant L${i+2}…`:`kant L1…L${i+1}`;
     const refTxt=st.ref.edge?'Blankrand':`Flens na Z${st.ref.from+1}`;
@@ -766,6 +783,139 @@ function dl(name,mime,data){const a=document.createElement('a');a.href=URL.creat
     setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},250)};
   $('dw2').addEventListener('input',()=>{$('dw').value=$('dw2').value;calc()});
   $('dw').addEventListener('input',()=>{$('dw2').value=$('dw').value});
+})();
+
+
+/* ===== 3D-import ===== */
+let IMP=null;const OCCT_V='0.0.23',OCCT_BASE=`https://cdn.jsdelivr.net/npm/occt-import-js@${OCCT_V}/dist/`;
+function parseSTL(buf){
+  const dv=new DataView(buf),n=buf.byteLength>=84?dv.getUint32(80,true):0;
+  if(buf.byteLength===84+n*50){const V=new Float32Array(n*9);let o=84;for(let i=0;i<n;i++){o+=12;for(let k=0;k<9;k++){V[i*9+k]=dv.getFloat32(o,true);o+=4}o+=2}return V}
+  const txt=new TextDecoder().decode(buf),re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g,a=[];let m;while((m=re.exec(txt)))a.push(+m[1],+m[2],+m[3]);return Float32Array.from(a)}
+function parseOBJ(txt){const v=[],o=[];for(const ln of txt.split(/\r?\n/)){const q=ln.trim().split(/\s+/);if(q[0]==='v')v.push([+q[1],+q[2],+q[3]]);else if(q[0]==='f'){const ix=q.slice(1).map(x=>{const i=parseInt(x);return i<0?v.length+i:i-1});for(let k=1;k<ix.length-1;k++)o.push(...v[ix[0]],...v[ix[k]],...v[ix[k+1]])}}return Float32Array.from(o)}
+async function loadOcct(){
+  if(window.__occt)return window.__occt;
+  if(typeof occtimportjs==='undefined')await new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=OCCT_BASE+'occt-import-js.js';sc.onload=ok;sc.onerror=()=>no(new Error('STEP-kernel niet te laden (geen internet?). Exporteer het model als STL.'));document.head.appendChild(sc)});
+  window.__occt=await occtimportjs({locateFile:f=>OCCT_BASE+f});return window.__occt}
+async function parseSTEP(buf){const o=await loadOcct(),r=o.ReadStepFile(new Uint8Array(buf),null);if(!r.success)throw new Error('STEP-bestand niet leesbaar.');
+  const out=[];for(const m of r.meshes){const P=m.attributes.position.array,I=m.index.array;for(let i=0;i<I.length;i++){const k=I[i]*3;out.push(P[k],P[k+1],P[k+2])}}return Float32Array.from(out)}
+function sliceMesh(V,ax,pos){
+  const u=(ax+1)%3,v=(ax+2)%3,segs=[];
+  const cut=(i,k,k2)=>{let a=i+k*3,b=i+k2*3;
+    const lt=V[a]<V[b]||(V[a]===V[b]&&(V[a+1]<V[b+1]||(V[a+1]===V[b+1]&&V[a+2]<V[b+2])));
+    if(!lt){const t=a;a=b;b=t}
+    const da=V[a+ax]-pos,db=V[b+ax]-pos,f=da/(da-db);
+    return[V[a+u]+f*(V[b+u]-V[a+u]),V[a+v]+f*(V[b+v]-V[a+v])]};
+  for(let i=0;i<V.length;i+=9){const d=[0,1,2].map(k=>V[i+k*3+ax]-pos),pts=[];
+    for(let k=0;k<3;k++){const k2=(k+1)%3;if((d[k]>0)!==(d[k2]>0))pts.push(cut(i,k,k2))}
+    if(pts.length===2)segs.push(pts)}
+  const key=p=>p[0].toFixed(4)+','+p[1].toFixed(4),adj=new Map();
+  segs.forEach((sg,i)=>sg.forEach(p=>{const k=key(p);if(!adj.has(k))adj.set(k,[]);adj.get(k).push(i)}));
+  const used=new Uint8Array(segs.length),loops=[];
+  for(let i=0;i<segs.length;i++){if(used[i])continue;used[i]=1;
+    const loop=[segs[i][0]],start=key(segs[i][0]);let cur=segs[i][1];
+    for(let g=0;g<segs.length+2;g++){loop.push(cur);const ck=key(cur);if(ck===start)break;
+      const nx=(adj.get(ck)||[]).find(j=>!used[j]);if(nx===undefined)break;used[nx]=1;const sg=segs[nx];cur=key(sg[0])===ck?sg[1]:sg[0]}
+    if(key(loop[loop.length-1])===start&&loop.length>4){loop.pop();loops.push(loop)}}
+  return loops;
+}
+function analyseSection(loop0){
+  const wrap=x=>{while(x>Math.PI)x-=2*Math.PI;while(x<-Math.PI)x+=2*Math.PI;return x},DEG=Math.PI/180;
+  let loop=loop0,Ar=0,Pm=0;const n0=loop.length;
+  for(let i=0;i<n0;i++){const a=loop[i],b=loop[(i+1)%n0];Ar+=a[0]*b[1]-b[0]*a[1];Pm+=Math.hypot(b[0]-a[0],b[1]-a[1])}
+  if(Ar<0){loop=[...loop].reverse();Ar=-Ar}Ar/=2;
+  const t0=2*Ar/Pm;
+  const pts=loop.filter((p,i)=>{const q=loop[(i+1)%loop.length];return Math.hypot(q[0]-p[0],q[1]-p[1])>1e-6}),n=pts.length,E=[];
+  for(let i=0;i<n;i++){const a=pts[i],b=pts[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1];E.push({a,b,l:Math.hypot(dx,dy),h:Math.atan2(dy,dx)})}
+  const turn=i=>wrap(E[i].h-E[(i-1+n)%n].h),isArcV=i=>{const d=Math.abs(turn(i))/DEG;return d>=.8&&d<=50};
+  const arc=E.map((e,i)=>e.l<3*t0&&(isArcV(i)||isArcV((i+1)%n)));
+  let s0=-1;for(let i=0;i<n;i++){const p=(i-1+n)%n;if(!arc[i]&&(arc[p]||Math.abs(turn(i))>.8*DEG)){s0=i;break}}
+  if(s0<0)throw new Error('Geen rechte vlakken in de doorsnede gevonden.');
+  const runs=[];let cur=null;
+  for(let k=0;k<n;k++){const i=(s0+k)%n,e=E[i];
+    if(arc[i]){if(cur){runs.push(cur);cur=null}continue}
+    if(cur&&Math.abs(wrap(e.h-cur.h0))<.8*DEG)cur.b=e.b;else{if(cur)runs.push(cur);cur={a:e.a,b:e.b,h0:e.h}}}
+  if(cur)runs.push(cur);
+  const dirOf=r=>{const l=Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1]);return[(r.b[0]-r.a[0])/l,(r.b[1]-r.a[1])/l,l]};
+  const flat=runs.map(r=>{const d=dirOf(r);return{...r,d:[d[0],d[1]],len:d[2]}});
+  const caps=flat.map((r,i)=>r.len<1.6*t0?i:-1).filter(i=>i>=0);
+  if(caps.length!==2)throw new Error(`Doorsnede niet herkend als open dun profiel (${caps.length} kopvlakken gevonden, 2 verwacht). Kies een andere as/positie.`);
+  const nR=flat.length,chain=(from,to)=>{const o=[];for(let i=(from+1)%nR;i!==to;i=(i+1)%nR)o.push(flat[i]);return o};
+  const Ach=chain(caps[0],caps[1]),Bch=chain(caps[1],caps[0]).reverse();
+  if(!Ach.length||Ach.length!==Bch.length)throw new Error(`Beide zijden van het profiel hebben niet evenveel rechte delen (${Ach.length}/${Bch.length}).`);
+  const N=Ach.length;if(N<2)throw new Error('Profiel heeft geen zetten (1 plat vlak).');
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],cr=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],mid=r=>[(r.a[0]+r.b[0])/2,(r.a[1]+r.b[1])/2];
+  const inter=(p1,d1,p2,d2)=>{const c=cr(d1,d2);if(Math.abs(c)<1e-9)return null;const sp=cr(sub(p2,p1),d2)/c;return[p1[0]+d1[0]*sp,p1[1]+d1[1]*sp]};
+  const C=[],th=[];
+  for(let k=0;k<N;k++){const a=Ach[k],b=Bch[k];
+    if(dot(a.d,b.d)>-.97)throw new Error(`Leg ${k+1}: tegenoverliggend vlak niet evenwijdig.`);
+    const d0=[a.d[0]-b.d[0],a.d[1]-b.d[1]],l=Math.hypot(...d0),d=[d0[0]/l,d0[1]/l],ma=mid(a),mb=mid(b);
+    C.push({p:[(ma[0]+mb[0])/2,(ma[1]+mb[1])/2],d,th:Math.abs(cr(d,sub(mb,ma)))})}
+  const t=C.reduce((x,c)=>x+c.th,0)/N,proj=(q,c)=>{const k=dot(sub(q,c.p),c.d);return[c.p[0]+c.d[0]*k,c.p[1]+c.d[1]*k]};
+  const S=proj([(Ach[0].a[0]+Bch[0].b[0])/2,(Ach[0].a[1]+Bch[0].b[1])/2],C[0]),Ee=proj([(Ach[N-1].b[0]+Bch[N-1].a[0])/2,(Ach[N-1].b[1]+Bch[N-1].a[1])/2],C[N-1]);
+  for(let k=1;k<N;k++)th.push(Math.atan2(cr(C[k-1].d,C[k].d),dot(C[k-1].d,C[k].d))/DEG);
+  // binnenradius uit raakpunten
+  const rs=[];for(let k=1;k<N;k++){const ang=Math.abs(th[k-1]);if(ang<45)continue;
+    const dd=(R0,R1)=>{const X=inter(R0.a,R0.d,R1.a,R1.d);if(!X)return null;const nearest=Math.min(Math.hypot(...sub(R0.a,X)),Math.hypot(...sub(R0.b,X)));return nearest};
+    const da=dd(Ach[k-1],Ach[k]),db=dd(Bch[k-1],Bch[k]);if(da==null||db==null)continue;rs.push(Math.min(da,db)/Math.tan(ang*DEG/2))}
+  const r=rs.length?rs.reduce((x,y)=>x+y,0)/rs.length:NaN;
+  let Cp=[S];for(let k=1;k<N;k++)Cp.push(inter(C[k-1].p,C[k-1].d,C[k].p,C[k].d));Cp.push(Ee);
+  let dirs=C.map(c=>c.d),thetas=[...th];
+  if(thetas[0]<0){Cp=Cp.reverse();dirs=dirs.map(d=>[-d[0],-d[1]]).reverse();thetas=thetas.map(x=>-x).reverse()}
+  // profiellijn = vlak rechts van de hartlijn (t/2 verschoven): plaat ligt links
+  const nrm=d=>[d[1],-d[0]],off=[],h=t/2;
+  const offL=dirs.map((d,k)=>({p:[Cp[k][0]+nrm(d)[0]*h,Cp[k][1]+nrm(d)[1]*h],d}));
+  const V=[[Cp[0][0]+nrm(dirs[0])[0]*h,Cp[0][1]+nrm(dirs[0])[1]*h]];
+  for(let k=1;k<N;k++)V.push(inter(offL[k-1].p,offL[k-1].d,offL[k].p,offL[k].d));
+  V.push([Cp[N][0]+nrm(dirs[N-1])[0]*h,Cp[N][1]+nrm(dirs[N-1])[1]*h]);
+  const L=[];for(let k=0;k<N;k++)L.push(Math.hypot(V[k+1][0]-V[k][0],V[k+1][1]-V[k][1]));
+  return{t,r,L,bends:thetas.map(a=>({a:Math.abs(a),dir:a>0?1:-1})),loop,Cp,V};
+}
+function drawSection(res){
+  const all=res.loop,xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0||1,h=Math.max(...ys)-y0||1;
+  const sc=Math.min(360/w,180/h),X=p=>20+(p[0]-x0)*sc,Y=p=>200-(p[1]-y0)*sc;
+  const pl=P=>P.map((q,i)=>(i?'L':'M')+X(q).toFixed(1)+' '+Y(q).toFixed(1)).join(' ');
+  $('ssvg').style.display='block';
+  $('ssvg').innerHTML=`<path d="${pl(res.loop)} Z" fill="#eef3f9" stroke="#667085" stroke-width="1"/><path d="${pl(res.V)}" fill="none" stroke="#0b6bcb" stroke-width="1.5"/>`+
+    res.V.map((q,i)=>`<circle cx="${X(q)}" cy="${Y(q)}" r="3" fill="#b42318"/><text x="${X(q)+5}" y="${Y(q)-5}" font-size="10">P${i}</text>`).join('');
+}
+let SECR=null;
+async function runSection(){
+  if(!IMP)return;const msg=$('smsg');
+  try{
+    const sc=num($('ssc').value)||1,V=IMP.V.map(x=>x*sc);
+    const mn=[Infinity,Infinity,Infinity],mx=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<V.length;i+=3)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],V[i+k]);mx[k]=Math.max(mx[k],V[i+k])}
+    const ext=mx.map((x,k)=>x-mn[k]),sel=+$('sax').value;
+    const axes=sel>=0?[sel]:[0,1,2].sort((p,q)=>ext[q]-ext[p]);
+    let res=null,ax=0,loops=[],firstErr=null;
+    for(const cand of axes){try{
+      const pos=mn[cand]+ext[cand]*(num($('spos').value)/100)+1e-4*ext[cand];
+      const lp=sliceMesh(V,cand,pos);if(!lp.length)throw new Error('Geen doorsnede op deze positie. Pas as of positie aan.');
+      let best=null,bA=0;for(const l of lp){let a=0;for(let i=0;i<l.length;i++){const p=l[i],q=l[(i+1)%l.length];a+=p[0]*q[1]-q[0]*p[1]}a=Math.abs(a);if(a>bA){bA=a;best=l}}
+      res=analyseSection(best);ax=cand;loops=lp;break}catch(e){firstErr=firstErr||e}}
+    if(!res)throw firstErr||new Error('Geen profiel herkend.');
+    res.W=ext[ax];res.ax=ax;SECR=res;drawSection(res);
+    msg.innerHTML=`<b>${IMP.name}</b>: doorsnede loodrecht op ${'XYZ'[ax]} (lengte ${fmt(ext[ax],1)} mm). Dikte ${fmt(res.t,2)} mm, ${res.bends.length} zet(ten): ${res.bends.map(b=>fmt(b.a,1)+'°'+(b.dir>0?'↺':'↻')).join(', ')}; been(en) ${res.L.map(x=>fmt(x,1)).join(' / ')} mm${isNaN(res.r)?'':`; binnenradius ≈ ${fmt(res.r)} mm`}.${loops.length>1?` (${loops.length} contouren, grootste gebruikt)`:''}`;
+    $('sapply').style.display='inline-block';
+  }catch(e){SECR=null;$('sapply').style.display='none';$('ssvg').style.display='none';msg.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
+}
+function applySection(){
+  const r=SECR;if(!r)return;
+  $('t').value=fmt(Math.round(r.t*100)/100,2);
+  legs=r.L.map(l=>({L:Math.round(l*100)/100,tol:.2}));bends=r.bends.map(b=>({a:Math.round(b.a*10)/10,dir:b.dir,tol:.5}));
+  if(!isNaN(r.r)){$('rsrc').value='man';$('r').value=fmt(Math.round(r.r*100)/100,2)}
+  $('dw').value=String(Math.round(r.W*10)/10).replace('.',',');$('dw2').value=$('dw').value;
+  delete $('k').dataset.man;$('tauto').value='1';
+  renderInputs();$('pa').value=0;$('pb').value=legs.length;calc();
+}
+(function(){
+  $('f3d').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;const nm=f.name.toLowerCase(),msg=$('smsg');msg.textContent='Lezen…';
+    try{const buf=await f.arrayBuffer();let V;
+      if(nm.endsWith('.stl'))V=parseSTL(buf);else if(nm.endsWith('.obj'))V=parseOBJ(new TextDecoder().decode(buf));else if(/\.(step|stp)$/.test(nm)){msg.textContent='STEP-kernel laden…';V=await parseSTEP(buf)}else throw new Error('Onbekend bestandstype.');
+      if(!V.length)throw new Error('Geen driehoeken gevonden in het bestand.');
+      IMP={V,name:f.name};await runSection()}catch(er){msg.innerHTML=`<span style="color:var(--bad)">${esc(er.message)}</span>`}});
+  $('sgo').onclick=runSection;$('sapply').onclick=applySection;
 })();
 
 document.addEventListener('input',e=>{
