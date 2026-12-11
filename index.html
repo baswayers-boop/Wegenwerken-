@@ -32,7 +32,7 @@ button.x{padding:2px 7px;color:var(--bad)}
 .kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
 .kpi span{font-size:12px;color:var(--mut)}
 .verdict{margin-top:10px;padding:10px;border-radius:8px;font-weight:600}
-.v-ok{background:#e6f4ea;color:var(--ok)}.v-warn{background:#fff4e0;color:var(--warn)}.v-bad{background:#fde8e6;color:var(--bad)}
+.v-inf{background:#eef4fb;color:#25507a}.v-ok{background:#e6f4ea;color:var(--ok)}.v-warn{background:#fff4e0;color:var(--warn)}.v-bad{background:#fde8e6;color:var(--bad)}
 .note{font-size:12px;color:var(--mut);margin-top:8px}
 svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);border-radius:8px}
 .bar{height:8px;background:var(--acc);border-radius:4px;min-width:1px}
@@ -66,6 +66,11 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <div id="matinfo" class="note"></div>
     <div id="matwarn"></div>
     <div id="kinfo" class="note"></div>
+    <div class="grid" style="margin-top:8px">
+      <label>Zetlijn t.o.v. walsrichting<select id="rg"><option value="1">Dwars (aanbevolen)</option><option value="1.25">45°</option><option value="1.6">Langs / parallel</option></select></label>
+      <label>Snijkant (buitenzijde zet)<select id="rq"><option value="1">Gefreesd / ontbraamd</option><option value="1.1">Lasersnede</option><option value="1.3">Gestanst / braam aan buitenzijde</option></select></label>
+      <label>Temperatuur plaat<select id="rt2"><option value="1">≥ 15 °C</option><option value="1.1">5–15 °C</option><option value="1.3">&lt; 5 °C</option></select></label>
+    </div>
   </div>
 
   <div class="card">
@@ -90,6 +95,7 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
 </section>
 
 <section>
+  <div class="card"><h2>Advies &amp; waarschuwingen</h2><div id="advice"></div></div>
   <div class="card"><h2>Schets</h2><svg id="svg" viewBox="0 0 600 300"></svg></div>
 
   <div class="card">
@@ -102,9 +108,28 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
   </div>
 
   <div class="card">
+    <h2>Breukrisico per zet</h2>
+    <table id="risk"></table>
+    <div class="note">Benutting = r<sub>min,eff</sub> ÷ r, met r<sub>min</sub> uit de materiaaldatabase × factoren voor walsrichting, snijkant, temperatuur en 1,3× bij hem (≥150°). De buitenvezelrek (en A80) is informatief. &lt;75% laag, 75–100% let op, &gt;100% hoog. Richtwaarde uit database; bevestig met proefzet, zeker bij gebruikte kwaliteit en charge.</div>
+  </div>
+
+  <div class="card">
     <h2>Tolerantie-opbouw na elke zet</h2>
     <table id="prog"></table>
     <div class="note">Maat vanaf het gekozen beginpunt tot elk volgend punt: hoe de tolerantie oploopt per extra zet. De plaatdikte is één gecorreleerde bron (hele plaat dezelfde dikte), dus telt in worst case en RSS één keer mee. Bij een maat op het tegenoverliggende vlak wordt de dikte-tolerantie direct in de maat zichtbaar.</div>
+  </div>
+
+  <div class="card">
+    <h2>Plooivolgorde &amp; referentie t.o.v. plooimes</h2>
+    <div class="grid">
+      <label>Plooimes<select id="punch"><option value="s88">Recht 88° (R0,6)</option><option value="p60">Smal 60°</option><option value="g30">Gooseneck 30°</option></select></label>
+      <label>Snijtolerantie blank ± (mm)<input id="ccut" value="0,1"></label>
+      <label>Herhaalnauwkeurigheid aanslag ± (mm)<input id="cg" value="0,05"></label>
+      <label>K-spreiding ± (per zet)<input id="cdk" value="0,02"></label>
+    </div>
+    <div id="advsum"></div>
+    <div style="overflow:auto"><table id="adv"></table></div>
+    <div class="note">Per stap: stuk ligt met stationaire kant op de matrijs, zet klapt omhoog. Aanslag = afstand van plooimes-hartlijn (zetlijn) tot het aanslagvlak, incl. buigcorrectie. Referentie op een eerder gezette flens is nauwkeuriger dan op de blankrand (geen K-/lengte-spreiding), maar gevoelig voor de hoek van die flens. Collisiecontrole is 2D op de profiellijn (geen machinekop, geen zijdelingse botsing): richtlijn, geen vervanging van machine-simulatie/proefzet.</div>
   </div>
 
   <div class="card">
@@ -175,26 +200,26 @@ const dms=d=>{const m=Math.round(d*60);return '±'+Math.floor(m/60)+'°'+(m%60?S
 
 const MAT0=[
 // naam, EN-aanduiding, dikte-norm, K (r/t 1-3), rmin/t, springback °, ρ kg/dm³, Rm MPa, tol% normaal, tol% nauwkeurig
-{n:'Staal DC01',en:'1.0330',nm:'EN 10131',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:.5,sb:1,rho:7.85,Rm:340,tn:7,ts:4},
-{n:'Staal DC04',en:'1.0338',nm:'EN 10131',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:.4,sb:1,rho:7.85,Rm:310,tn:7,ts:4},
-{n:'Verzinkt DX51D+Z',en:'1.0226',nm:'EN 10143',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:.5,sb:1,rho:7.85,Rm:360,tn:8,ts:5},
-{n:'Staal S235JR',en:'1.0038',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1,sb:1.5,rho:7.85,Rm:400,tn:9,ts:6},
-{n:'Staal S355J2',en:'1.0577',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1.5,sb:2,rho:7.85,Rm:510,tn:9,ts:6},
-{n:'Weathering S355J2W (Corten)',en:'1.8965',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:2,sb:2,rho:7.85,Rm:510,tn:9,ts:6},
-{n:'RVS 304 (2B)',en:'1.4301',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:7.9,Rm:620,tn:8,ts:5},
-{n:'RVS 316L (2B)',en:'1.4404',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:8.0,Rm:600,tn:8,ts:5},
-{n:'RVS 430',en:'1.4016',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:2.5,rho:7.7,Rm:500,tn:8,ts:5},
-{n:'Aluminium 1050 H14',en:'EN AW-1050A',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:.5,sb:1.5,rho:2.71,Rm:105,tn:7,ts:5},
-{n:'Aluminium 5754 H22',en:'EN AW-5754',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:2,rho:2.66,Rm:215,tn:7,ts:5},
-{n:'Aluminium 5083 H111',en:'EN AW-5083',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1.5,sb:2.5,rho:2.66,Rm:300,tn:7,ts:5},
-{n:'Aluminium 6082 T6',en:'EN AW-6082',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:3,sb:3,rho:2.70,Rm:310,tn:7,ts:5},
-{n:'Koper Cu-DHP R240',en:'CW024A',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:.5,sb:1,rho:8.94,Rm:240,tn:7,ts:5},
-{n:'Messing CuZn37 R300',en:'CW508L',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:1.5,rho:8.45,Rm:300,tn:7,ts:5}];
-let MAT=JSON.parse(localStorage.getItem('plooiMat2')||'null')||JSON.parse(JSON.stringify(MAT0));
+{n:'Staal DC01',A:28,en:'1.0330',nm:'EN 10131',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:.5,sb:1,rho:7.85,Rm:340,tn:7,ts:4},
+{n:'Staal DC04',A:38,en:'1.0338',nm:'EN 10131',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:.4,sb:1,rho:7.85,Rm:310,tn:7,ts:4},
+{n:'Verzinkt DX51D+Z',A:22,en:'1.0226',nm:'EN 10143',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:.5,sb:1,rho:7.85,Rm:360,tn:8,ts:5},
+{n:'Staal S235JR',A:26,en:'1.0038',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1,sb:1.5,rho:7.85,Rm:400,tn:9,ts:6},
+{n:'Staal S355J2',A:20,en:'1.0577',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1.5,sb:2,rho:7.85,Rm:510,tn:9,ts:6},
+{n:'Weathering S355J2W (Corten)',A:20,en:'1.8965',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:2,sb:2,rho:7.85,Rm:510,tn:9,ts:6},
+{n:'RVS 304 (2B)',A:45,en:'1.4301',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:7.9,Rm:620,tn:8,ts:5},
+{n:'RVS 316L (2B)',A:40,en:'1.4404',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:8.0,Rm:600,tn:8,ts:5},
+{n:'RVS 430',A:22,en:'1.4016',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:2.5,rho:7.7,Rm:500,tn:8,ts:5},
+{n:'Aluminium 1050 H14',A:5,en:'EN AW-1050A',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:.5,sb:1.5,rho:2.71,Rm:105,tn:7,ts:5},
+{n:'Aluminium 5754 H22',A:10,en:'EN AW-5754',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:2,rho:2.66,Rm:215,tn:7,ts:5},
+{n:'Aluminium 5083 H111',A:14,en:'EN AW-5083',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1.5,sb:2.5,rho:2.66,Rm:300,tn:7,ts:5},
+{n:'Aluminium 6082 T6',A:8,en:'EN AW-6082',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:3,sb:3,rho:2.70,Rm:310,tn:7,ts:5},
+{n:'Koper Cu-DHP R240',A:10,en:'CW024A',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:.5,sb:1,rho:8.94,Rm:240,tn:7,ts:5},
+{n:'Messing CuZn37 R300',A:10,en:'CW508L',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:1.5,rho:8.45,Rm:300,tn:7,ts:5}];
+let MAT=JSON.parse(localStorage.getItem('plooiMat3')||'null')||JSON.parse(JSON.stringify(MAT0));
 const curMat=()=>MAT[+$('mat').value]||MAT[0];
-const saveMat=()=>localStorage.setItem('plooiMat2',JSON.stringify(MAT));
+const saveMat=()=>localStorage.setItem('plooiMat3',JSON.stringify(MAT));
 function fillMat(){const v=$('mat').value;$('mat').innerHTML=MAT.map((m,i)=>`<option value="${i}">${m.n} (${m.en})</option>`).join('');$('mat').value=v||0;}
-const COLS=[['n','Materiaal','t'],['en','EN/W.nr.','t'],['nm','Dikte-norm','t'],['k1','K r/t≤1','n'],['k2','K 1–3','n'],['k3','K >3','n'],['vp','r % van V','n'],['rm','r_min/t','n'],['sb','Springback °','n'],['rho','ρ kg/dm³','n'],['Rm','Rm MPa','n'],['tn','Tol% norm.','n'],['ts','Tol% nauw.','n']];
+const COLS=[['n','Materiaal','t'],['en','EN/W.nr.','t'],['nm','Dikte-norm','t'],['k1','K r/t≤1','n'],['k2','K 1–3','n'],['k3','K >3','n'],['vp','r % van V','n'],['A','Rek A80 %','n'],['rm','r_min/t','n'],['sb','Springback °','n'],['rho','ρ kg/dm³','n'],['Rm','Rm MPa','n'],['tn','Tol% norm.','n'],['ts','Tol% nauw.','n']];
 function renderMdb(){
   $('mdb').innerHTML='<tr>'+COLS.map(c=>`<th>${c[1]}</th>`).join('')+'<th></th></tr>'+
    MAT.map((m,i)=>'<tr>'+COLS.map(c=>`<td><input data-m="${i}" data-c="${c[0]}" data-t="${c[2]}" value="${m[c[0]]}" style="min-width:${c[2]==='t'?110:56}px"></td>`).join('')+`<td><button class="x" data-mdel="${i}">×</button></td></tr>`).join('');
@@ -257,6 +282,151 @@ function points(L,A){ // mold-line punten
   }
   return P;
 }
+
+const PUN={s88:{n:'Recht plooimes 88°',A:20,a:44},p60:{n:'Smal plooimes 60°',A:20,a:30},g30:{n:'Gooseneck 30°',A:20,a:15}};
+function segDist(p1,p2,q1,q2){
+  const o=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+  if(o(p1,p2,q1)*o(p1,p2,q2)<0&&o(q1,q2,p1)*o(q1,q2,p2)<0)return 0;
+  const pd=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;let u=l?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l:0;u=Math.max(0,Math.min(1,u));return Math.hypot(p[0]-a[0]-u*dx,p[1]-a[1]-u*dy)};
+  return Math.min(pd(p1,q1,q2),pd(p2,q1,q2),pd(q1,p1,p2),pd(q2,p1,p2));
+}
+// rev=false: stationaire kant = benen 0..i ; rev=true: benen i+1..
+function stepCheck(L,A,formed,i,rev,t,alpha,V){
+  const nb=A.length;
+  let LL=L,AA=A.map((a,j)=>formed[j]?a:0),ii=i,tgt=A[i];
+  if(rev){LL=[...L].reverse();AA=[...AA].reverse().map(a=>-a);ii=nb-1-i;tgt=-A[i]}
+  const P0=points(LL,AA),B=P0[ii+1],u=[P0[ii][0]-B[0],P0[ii][1]-B[1]];
+  const rho=Math.PI-Math.atan2(u[1],u[0]),c=Math.cos(rho),sn=Math.sin(rho);
+  const tr=p=>{const x=p[0]-B[0],y=p[1]-B[1];return[x*c-y*sn,x*sn+y*c]};
+  const A1=[...AA];A1[ii]=tgt;
+  let Q1=points(LL,A1).map(tr),Q0=P0.map(tr);
+  const mir=Q1[ii+2][1]<-1e-9;
+  if(mir){Q1=Q1.map(q=>[q[0],-q[1]]);Q0=Q0.map(q=>[q[0],-q[1]])}
+  const tn=Math.tan(rad(alpha));let ok=true,why='',warn='';
+  for(let k=0;k<Q0.length-1&&ok;k++)for(let n=0;n<=20;n++){
+    const f=n/20,x=Q0[k][0]+(Q0[k+1][0]-Q0[k][0])*f,y=Q0[k][1]+(Q0[k+1][1]-Q0[k][1])*f;
+    if(y<-0.6*t){ if(Math.abs(x)<V/2+10){ok=false;why='Flens zakt in de matrijs (stuk moet gekeerd worden)';break} else warn='Gekeerd stuk: flens hangt onder tafelniveau, buiten de matrijs – controleer vrije ruimte'}
+    else if(y>0.3*t&&Math.abs(x)-y*tn<0.5){ok=false;why='Eerder gezette flens raakt het plooimes';break}
+  }
+  if(ok)for(let a=0;a<Q1.length-1&&ok;a++)for(let b=a+2;b<Q1.length-1;b++)
+    if(segDist(Q1[a],Q1[a+1],Q1[b],Q1[b+1])<0.9*t){ok=false;why='Zet botst op eerder gezette flens';break}
+  return{ok,why,warn,mir,Q0,Q1,ii};
+}
+function bdOf(a,t,r,K){const th=Math.abs(a),ba=rad(th)*(r+K*t),oss=Math.tan(rad(th)/2)*(r+(a>0?t:0));return 2*oss-ba}
+function refInfo(L,A,BD,dBD,btolA,formed,i,rev,o){
+  const nb=A.length;let LL=L,BB=BD,DD=dBD,TT=btolA,FF=formed,ii=i;
+  if(rev){LL=[...L].reverse();BB=[...BD].reverse();DD=[...dBD].reverse();TT=[...btolA].reverse();FF=[...formed].reverse();ii=nb-1-i}
+  let j=-1;for(let q=ii-1;q>=0;q--)if(FF[q]){j=q;break}
+  const F=k=>{let s=0;for(let m=0;m<=k;m++)s+=LL[m];for(let q=0;q<k;q++)s-=BB[q];return s};
+  const ci=F(ii)-BB[ii]/2,d=j<0?ci:ci-F(j);
+  let u2=o.gauge**2+(DD[ii]/2)**2;
+  if(j<0){u2+=o.cut**2;for(let q=0;q<ii;q++)u2+=DD[q]**2}
+  else{u2+=(10*Math.tan(rad(TT[j])))**2;for(let q=j+1;q<ii;q++)u2+=DD[q]**2}
+  return{d,u:Math.sqrt(u2),edge:j<0,from:j<0?-1:(rev?nb-1-j:j)};
+}
+function planSeq(L,A,t,alpha,V,ctx){
+  const nb=A.length;if(nb<1||nb>9)return{err:nb<1?'Geen zetten.':'Meer dan 9 zetten: automatisch advies niet beschikbaar (regel: eerst de buitenste zetten, dan naar binnen; zetten met zelfde richting groeperen).'};
+  const sg=A.map(a=>a>0?1:-1),pre=[0];L.forEach(l=>pre.push(pre[pre.length-1]+l));const tot=pre[L.length];
+  const cache={},chk=(mask,i,rev)=>{const k=mask*32+i*2+(rev?1:0);if(!(k in cache))cache[k]=stepCheck(L,A,A.map((_,j)=>!!(mask>>j&1)),i,rev,t,alpha,V);return cache[k]};
+  let layer=new Map([['0|0|-1',{c:0,mask:0,sg:0,side:-1,prev:null}]]);
+  for(let step=0;step<nb;step++){const nx=new Map();
+    for(const nd of layer.values())for(let i=0;i<nb;i++){if(nd.mask>>i&1)continue;
+      for(const rev of [false,true]){const r=chk(nd.mask,i,rev);if(!r.ok)continue;
+        const formed=A.map((_,j)=>!!(nd.mask>>j&1)),ref=refInfo(L,A,ctx.BD,ctx.dBD,ctx.btol,formed,i,rev,ctx.o);
+        const stat=rev?tot-pre[i+1]:pre[i+1];
+        const flip=nd.sg&&nd.sg!==sg[i];
+        const c=nd.c+(flip?20:0)+(nd.side>=0&&nd.side!==(rev?1:0)?3:0)+(stat<tot-stat?1:0)+(r.warn?15:0)+ref.u*5+0.0001*i;
+        const mask=nd.mask|1<<i,key=mask+'|'+sg[i]+'|'+(rev?1:0),old=nx.get(key);
+        if(!old||c<old.c)nx.set(key,{c,mask,sg:sg[i],side:rev?1:0,prev:nd,i,rev,r,ref,flip,formed});}}
+    layer=nx;if(!layer.size)return{err:'Geen haalbare volgorde gevonden.'};}
+  let best=null;for(const nd of layer.values())if(!best||nd.c<best.c)best=nd;
+  const steps=[];for(let nd=best;nd&&nd.prev;nd=nd.prev)steps.unshift(nd);
+  return{steps,cost:best.c};
+}
+function thumb(st,alpha){
+  const pts=[...st.r.Q0,...st.r.Q1],xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const y1=Math.max(...ys,10),ph=y1*1.25+8,x0=Math.min(...xs,-ph*Math.tan(rad(alpha))),x1=Math.max(...xs,ph*Math.tan(rad(alpha))),y0=Math.min(...ys,-5);
+  const sc=Math.min(140/Math.max(x1-x0,1),90/Math.max(ph-y0,1)),X=x=>5+(x-x0)*sc,Y=y=>95-(y-y0)*sc;
+  const pl=Q=>Q.map((q,k)=>(k?'L':'M')+X(q[0]).toFixed(1)+' '+Y(q[1]).toFixed(1)).join(' ');
+  const w=ph*Math.tan(rad(alpha));
+  return `<svg viewBox="0 0 150 100" style="width:150px;height:100px;border:1px solid var(--line);border-radius:6px;background:#fbfcfe">
+   <path d="M${X(0)} ${Y(0)} L${X(-w)} ${Y(ph)} L${X(w)} ${Y(ph)} Z" fill="#fde8e6" stroke="#b42318" stroke-width=".8"/>
+   <line x1="${X(x0)}" y1="${Y(0)}" x2="${X(x1)}" y2="${Y(0)}" stroke="#9aa4b2" stroke-dasharray="3 2"/>
+   <path d="${pl(st.r.Q0)}" fill="none" stroke="#9aa4b2" stroke-width="2"/>
+   <path d="${pl(st.r.Q1)}" fill="none" stroke="#0b6bcb" stroke-width="2"/></svg>`;
+}
+function advise(L,A,t,r,K,V,dt,btol,srcs){
+  const o={cut:num($('ccut').value),gauge:num($('cg').value)},dK=num($('cdk').value),h=1e-4;
+  const BD=A.map(a=>bdOf(a,t,r,K));
+  const dBD=A.map(a=>Math.abs(rad(Math.abs(a))*t*dK)+Math.abs((bdOf(a,t+h,r,K)-bdOf(a,t-h,r,K))/(2*h))*dt);
+  const ctx={BD,dBD,btol,o};
+  const order=[$('punch').value,...Object.keys(PUN).filter(k=>k!==$('punch').value)];
+  let used=null,res=null;const tried=[];
+  for(const k of order){const pr=planSeq(L,A,t,PUN[k].a,V,ctx);tried.push([k,pr]);if(!pr.err){used=k;res=pr;break}}
+  const sel=$('punch').value;
+  if(!res){addAdv('bad','Geen haalbare plooivolgorde gevonden (botsing met plooimes/tafel of zelfdoorsnijding).');$('adv').innerHTML='';$('advsum').innerHTML=`<div class="verdict v-bad">${tried[0][1].err} Ook niet met smaller plooimes (60° / gooseneck). Kies een ander profiel of opdeling (bv. zetten in 2 delen, speciaal gereedschap).</div>`;return}
+  const flips=res.steps.filter(s=>s.flip).length,turns=res.steps.filter((s,k)=>k&&s.rev!==res.steps[k-1].rev).length;
+  const warns=res.steps.filter(s=>s.r.warn).length;
+  let msg=`Advies met <b>${PUN[used].n}</b>. Keren van het stuk (over de lengteas): <b>${flips}×</b>, omdraaien (kop-staart): <b>${turns}×</b>.`;
+  let cls='v-ok';
+  if(used!==sel){cls='v-warn';msg=`Met ${PUN[sel].n} is geen haalbare volgorde: eerder gezette flenzen raken het plooimes. <b>Gebruik ${PUN[used].n}</b> – `+msg.replace(/^Advies met <b>[^<]*<\/b>\. /,'')}
+  if(warns){cls='v-warn';msg+=` ${warns} stap(pen) met gekeerd stuk waarbij een flens onder tafelniveau hangt.`}
+  const crit=srcs.filter(x=>x.g==='hoek'&&Math.abs(x.sm)*x.tol>0).sort((a,b)=>Math.abs(b.sm*b.tol)-Math.abs(a.sm*a.tol))[0];
+  if(crit)msg+=` Kritische zet voor de gekozen maat: <b>${crit.n.replace(' (hoek)','')}</b> (±${fmt(Math.abs(crit.sm*crit.tol),3)} mm) – zet deze met aanslag op een gezette flens en meet de hoek na het eerste stuk.`;
+  $('advsum').innerHTML=`<div class="verdict ${cls}" style="font-weight:500">${msg}</div>`;
+  addAdv(used!==sel?'warn':warns?'warn':'info',`Plooivolgorde: ${res.steps.map(x=>'Z'+(x.i+1)).join(' → ')} met ${PUN[used].n}${used!==sel?' (gekozen mes niet haalbaar)':''}; ${flips}× keren.`);
+  $('adv').innerHTML='<tr><th>Stap</th><th>Zet</th><th>Stuk</th><th>Aanslag tegen</th><th class="n">Aanslag A (mm)</th><th class="n">± mm</th><th>Opmerking</th><th>Schets</th></tr>'+
+   res.steps.map((st,k)=>{const i=st.i,side=st.rev?`kant L${i+2}…`:`kant L1…L${i+1}`;
+    const refTxt=st.ref.edge?'Blankrand':`Flens na Z${st.ref.from+1}`;
+    return `<tr><td>${k+1}</td><td><b>Z${i+1}</b> ${fmt(Math.abs(A[i]),0)}° ${A[i]>0?'↺':'↻'}</td>
+     <td>${st.flip?'<b>keren</b>':k?'zelfde':'op tafel'}${k&&st.rev!==res.steps[k-1].rev?'<br>omdraaien':''}<br><span style="color:var(--mut)">stationair: ${side}</span></td>
+     <td>${refTxt}</td><td class="n"><b>${fmt(st.ref.d)}</b></td><td class="n">±${fmt(st.ref.u,2)}</td>
+     <td style="font-size:12px">${st.r.warn||(st.ref.edge?'Referentie op blankrand: neemt blank-/K-spreiding mee.':'Referentie op flens: hoek van die flens bepaalt de maat.')}</td><td>${thumb(st,PUN[used].a)}</td></tr>`}).join('');
+}
+
+
+let ADV=[];const addAdv=(l,x)=>ADV.push({l,x});
+function renderAdv(){const ord={bad:0,warn:1,info:2,ok:3},ic={bad:'⛔',warn:'⚠️',info:'💡',ok:'✅'},cl={bad:'v-bad',warn:'v-warn',info:'v-inf',ok:'v-ok'};
+  const a=[...ADV].sort((x,y)=>ord[x.l]-ord[y.l]);
+  $('advice').innerHTML=a.length?a.map(x=>`<div class="verdict ${cl[x.l]}" style="font-weight:500;margin-top:6px">${ic[x.l]} ${x.x}</div>`).join(''):'<div class="note">Geen opmerkingen.</div>'}
+function riskCheck(t,r,K,m,V,air){
+  const f=num($('rg').value)*num($('rq').value)*num($('rt2').value);
+  const rows=bends.map((b,i)=>{const hem=b.a>=150?1.3:1;
+    const rmin=m.rm*t*f*hem,eps=t*(1-K)/(r+K*t)*100,use=rmin/Math.max(r,1e-6);
+    return{i,rmin,eps:eps*f*hem,use,lvl:use>1?'bad':use>.75?'warn':'ok',a:b.a}});
+  $('risk').innerHTML='<tr><th>Zet</th><th class="n">Hoek</th><th class="n">r/t</th><th class="n">r<sub>min,eff</sub> mm</th><th class="n">Buitenvezelrek</th><th class="n">Benutting</th><th>Niveau</th></tr>'+
+   rows.map(x=>`<tr><td>Z${x.i+1}</td><td class="n">${fmt(x.a,0)}°</td><td class="n">${fmt(r/t,2)}</td><td class="n">${fmt(x.rmin)}</td><td class="n">${fmt(x.eps,1)}% (A80 ${m.A||20}%)</td><td class="n">${fmt(x.use*100,0)}%</td><td><b style="color:var(--${x.lvl==='ok'?'ok':x.lvl==='warn'?'warn':'bad'})">${x.lvl==='ok'?'Laag':x.lvl==='warn'?'Let op':'Hoog'}</b></td></tr>`).join('');
+  const worst=rows.reduce((a,b)=>b.use>a.use?b:a,rows[0]);if(!worst)return;
+  if(worst.lvl!=='ok'){
+    const rneed=worst.rmin/.75;let tip='';
+    if(air){const Vn=rneed/(m.vp/100),Vs=VS.find(v=>v>=Vn);tip=Vs?` Vergroot de V-matrijs naar ≥ ${Vs} mm (r ≈ ${fmt(Vs*m.vp/100)} mm, min. been ${fmt(.7*Vs,1)} mm).`:' Vereiste radius ligt buiten het matrijzenbereik: kies zachter materiaal of ander procédé.'}
+    else tip=` Vergroot de binnenradius naar ≥ ${fmt(rneed)} mm.`;
+    if(num($('rg').value)>1)tip+=' Zet de zetlijn dwars op de walsrichting (verlaagt de benodigde radius).';
+    if(num($('rq').value)>1)tip+=' Ontbraam / verwijder de snijkant aan de buitenzijde van de zet (braamzijde naar binnen).';
+    if(worst.use>1.5)tip+=' Overweeg een rekbaarder kwaliteit (bv. DC04, 5754) of een zachtere toestand (gegloeid / O-H111).';
+    addAdv(worst.lvl,`Breukrisico ${worst.lvl==='bad'?'<b>hoog</b>':'verhoogd'} bij Z${worst.i+1}: benutting ${fmt(worst.use*100,0)}% (r = ${fmt(r)} mm, r<sub>min,eff</sub> ≈ ${fmt(worst.rmin)} mm, rek ≈ ${fmt(worst.eps,1)}%).${tip}`)}
+  else addAdv('ok',`Breukrisico laag (hoogste benutting ${fmt(worst.use*100,0)}%).`);
+}
+function genAdvice(o){
+  const {t,r,K,V,m,src,M,F,L,A,req,a,b,air}=o;
+  if(req>0){
+    const c=src.map((x,i)=>({n:x.n,g:x.g,c:M.c[i]})).sort((x,y)=>y.c-x.c)[0];
+    if(M.wc>req&&c){
+      const pct=Math.round(c.c/M.wc*100),after=M.wc-c.c/2;
+      const tip=c.g==='hoek'?'Verklein de hoektolerantie (nauwkeurige machine/hoekmeting, hoek corrigeren na eerste stuk) of verplaats de maat-referentie dichter bij die zet.':c.g==='been'?'Verklein de beenlengte-tolerantie (nauwkeuriger aanslag/lasersnede) of meet vanaf de zet zelf.':'Kies de dikteklasse "Nauwkeurig" of meet de dikte per plaat; bij maat op tegenoverliggend vlak telt dikte direct mee.';
+      addAdv(M.rss<=req?'warn':'bad',`Maat P${a}→P${b}: worst case ±${fmt(M.wc)} mm > eis ±${fmt(req)} mm. Grootste bijdrage <b>${c.n}</b> (${pct}%). ${tip} Halveren van die tolerantie geeft ±${fmt(after)} mm.`)}
+    else if(M.wc<=req)addAdv('ok',`Maat P${a}→P${b} haalbaar: worst case ±${fmt(M.wc)} mm ≤ eis ±${fmt(req)} mm.`);
+  }
+  if(String(CUR.Ksrc).startsWith('tabel')){
+    const dF=A.reduce((s,x)=>s+rad(Math.abs(x))*t*.03,0);
+    addAdv('info',`K-factor is een tabelwaarde (niet gekalibreerd voor ${m.n}, t = ${fmt(t,2)}, V = ${V}). K ± 0,03 geeft ± ${fmt(dF)} mm op de afwikkeling. Zet een proefstrip en gebruik de kalibratie-kaart.`)}
+  const short=L.map((l,i)=>({l,i})).filter(x=>x.l<0.7*V);
+  if(short.length){const vmax=VS.filter(v=>0.7*v<=Math.min(...short.map(x=>x.l))).pop();
+    addAdv('bad',`Been ${short.map(x=>'L'+(x.i+1)+' ('+fmt(x.l,1)+' mm)').join(', ')} korter dan 0,7·V = ${fmt(.7*V,1)} mm: valt in de matrijs of wordt niet vlak ondersteund. ${vmax?`Kies V ≤ ${vmax} mm (let op: kleinere r, zie breukrisico) of verleng het been.`:'Verleng het been of gebruik speciaal gereedschap.'}`)}
+  if(air){const dF=1.42*m.Rm*t*t/V;addAdv('info',`Zetkracht per zet ≈ ${fmt(dF,0)} kN/m (90°, V = ${V} mm). Machinehoek met springback: zie zettabel (${fmt(m.sb,1)}° bij 90°, corrigeer na eerste stuk).`)}
+  if(bends.some(x=>x.a<30))addAdv('info','Zetten < 30° hebben weinig invloed op de maat maar een groot aandeel in hoek-spreiding door springback: meet na eerste stuk.');
+}
+
 function offPoints(L,A,d){ // profiellijn verschoven naar links (plaatzijde) over d
   const P=points(L,A);if(!d)return P;
   const n=[];let h=0;for(let i=0;i<L.length;i++){n.push([-Math.sin(rad(h)),Math.cos(rad(h))]);if(i<A.length)h+=A[i]}
@@ -273,6 +443,7 @@ function flat(L,A,t,r,K){
 
 function calc(){
   applyMat();
+  ADV=[];
   const t=num($('t').value),dt=num($('dt').value),r=num($('r').value),K=num($('k').value);
   const cls=$('cls').value,auto=$('src').value==='iso';
   const L=legs.map(l=>l.L), A=bends.map(b=>b.a*b.dir);
@@ -294,7 +465,7 @@ function calc(){
       src.push({n:`Been L${i+1}`,g:'been',sm:(meas(p,A,t,a,b)-meas(q,A,t,a,b))/(2*h),sf:(fl(p,A,t)-fl(q,A,t))/(2*h),tol:ltol[i]})});
     A.forEach((_,i)=>{const p=[...A],q=[...A];p[i]+=h;q[i]-=h;
       src.push({n:`Zet Z${i+1} (hoek)`,g:'hoek',sm:(meas(L,p,t,a,b)-meas(L,q,t,a,b))/(2*h),sf:(fl(L,p,t)-fl(L,q,t))/(2*h),tol:btol[i],deg:true})});
-    src.push({n:'Plaatdikte',g:'dikte',sm:(meas(L,A,t+h,a,b)-meas(L,A,t-h,a,b))/(2*h),sf:(fl(L,A,t+h)-fl(L,A,t-h))/(2*h),tol:dt});
+    src.push({n:'Plaatdikte',A:20,g:'dikte',sm:(meas(L,A,t+h,a,b)-meas(L,A,t-h,a,b))/(2*h),sf:(fl(L,A,t+h)-fl(L,A,t-h))/(2*h),tol:dt});
     const agg=k=>{const c=src.map(s=>Math.abs(s[k])*s.tol);
       const by=g=>src.reduce((x,s,i)=>x+(s.g===g?c[i]:0),0);
       return{wc:c.reduce((x,y)=>x+y,0),rss:Math.hypot(...c),c,been:by('been'),hoek:by('hoek'),dikte:by('dikte')}};
@@ -329,6 +500,11 @@ function calc(){
    bends.map((bd,i)=>{const th=bd.a,ba=rad(th)*(r+K*t),oss=Math.tan(rad(th)/2)*(r+(bd.dir>0?t:0)),short=Math.min(L[i],L[i+1]),bad=short<0.7*V;
     return `<tr><td>Z${i+1}</td><td class="n">${fmt(th,1)}°</td><td class="n">${fmt(th+m.sb*(th/90),1)}°</td><td class="n">${fmt(oss)}</td><td class="n">${fmt(2*oss-ba)}</td><td class="n" style="${bad?'color:var(--bad);font-weight:600':''}">${fmt(short,1)}${bad?' ⚠':''}</td></tr>`}).join('');
   $('bnote').textContent=`Machinehoek = buighoek + springback (${fmt(m.sb,1)}° bij 90°, evenredig geschaald; richtwaarde, corrigeer na eerste stuk). ⚠ = been korter dan 0,7·V (${fmt(0.7*V,1)} mm): valt in de matrijs of is niet zetbaar. Binnenradius = ${fmt(r)} mm, V = ${V} mm.`;
+  advise(L,A,t,num($('r').value),num($('k').value),V,dt,btol,src);
+  const air=$('rsrc').value==='air';
+  riskCheck(t,r,K,m,V,air);
+  genAdvice({t,r,K,V,m,src,M,F,L,A,req,a,b,air});
+  renderAdv();
   draw(L,A,t,a,b);
 }
 function calcCal(){
@@ -388,7 +564,7 @@ document.addEventListener('click',e=>{
 $('cSave').onclick=()=>{const K=calcCal();if(K==null||K<.1||K>.7){alert('Vul alle meetwaarden in; K buiten 0,1–0,7 is onwaarschijnlijk, controleer de metingen.');return}
   const t=num($('t').value);CAL=CAL.filter(c=>!(c.mat===curMat().n&&Math.abs(c.t-t)<.001&&c.V===CUR.V));
   CAL.push({m:$('cm').value.trim(),mat:curMat().n,t,V:CUR.V,K:Math.round(K*1000)/1000});saveCal();renderCal();delete $('k').dataset.man;calc()};
-$('mAdd').onclick=()=>{MAT.push({n:'Nieuw',en:'',nm:'',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1,sb:2,rho:7.85,Rm:400,tn:7,ts:5});saveMat();fillMat();renderMdb()};
+$('mAdd').onclick=()=>{MAT.push({n:'Nieuw',A:20,en:'',nm:'',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1,sb:2,rho:7.85,Rm:400,tn:7,ts:5});saveMat();fillMat();renderMdb()};
 $('mReset').onclick=()=>{MAT=JSON.parse(JSON.stringify(MAT0));saveMat();$('mat').value=0;fillMat();renderMdb();delete $('k').dataset.man;calc()};
 $('addLeg').onclick=()=>{legs.push({L:20,tol:.2});bends.push({a:90,dir:1,tol:.5});renderInputs();calc()};
 
