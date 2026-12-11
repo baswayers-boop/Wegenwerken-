@@ -17,6 +17,7 @@ main{max-width:1200px;margin:0 auto;padding:16px;display:grid;grid-template-colu
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 label{display:block;font-size:12px;color:var(--mut)}
 input,select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff;color:var(--ink)}
+input[type=radio],input[type=checkbox]{width:auto}input[type=range]{width:120px;padding:0}
 input:focus,select:focus{outline:2px solid var(--acc);outline-offset:-1px}
 table{border-collapse:collapse;width:100%}
 th,td{padding:5px 6px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
@@ -96,6 +97,21 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
 
 <section>
   <div class="card"><h2>Advies &amp; waarschuwingen</h2><div id="advice"></div></div>
+  <div class="card"><h2>3D-viewer – min / max tolerantie</h2>
+    <div class="row noprint" style="margin:0 0 8px">
+      <label style="display:flex;gap:4px;align-items:center"><input type="radio" name="vm" value="nom" checked>Nominaal</label>
+      <label style="display:flex;gap:4px;align-items:center"><input type="radio" name="vm" value="min">Minimum</label>
+      <label style="display:flex;gap:4px;align-items:center"><input type="radio" name="vm" value="max">Maximum</label>
+      <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="vg" checked>Nominaal als raster</label>
+      <label style="display:flex;gap:4px;align-items:center">Overdrijving<select id="vex" style="width:70px"><option>1</option><option>5</option><option selected>20</option><option>50</option></select></label>
+      <label style="display:flex;gap:4px;align-items:center">Tolerantie-aandeel<input type="range" id="vf" min="0" max="100" value="100"></label>
+      <label style="display:flex;gap:4px;align-items:center">Breedte mm<input id="dw" value="100" style="width:70px"></label>
+      <button id="vreset">Reset</button>
+    </div>
+    <canvas id="v3d" style="width:100%;height:380px;background:#fbfcfe;border:1px solid var(--line);border-radius:8px;cursor:grab"></canvas>
+    <div id="v3dinfo" class="note"></div>
+    <div class="note">Slepen = draaien, scrollen = zoomen. Min/max = alle toleranties (been, hoek, dikte) in de richting die de gekozen maat zo klein/groot mogelijk maakt (worst case, lineair). Overdrijving vergroot alleen de getoonde afwijking; de maatwaarden zijn echt.</div>
+  </div>
   <div class="card"><h2>Schets</h2><svg id="svg" viewBox="0 0 600 300"></svg></div>
 
   <div class="card">
@@ -501,10 +517,12 @@ function calc(){
     return `<tr><td>Z${i+1}</td><td class="n">${fmt(th,1)}°</td><td class="n">${fmt(th+m.sb*(th/90),1)}°</td><td class="n">${fmt(oss)}</td><td class="n">${fmt(2*oss-ba)}</td><td class="n" style="${bad?'color:var(--bad);font-weight:600':''}">${fmt(short,1)}${bad?' ⚠':''}</td></tr>`}).join('');
   $('bnote').textContent=`Machinehoek = buighoek + springback (${fmt(m.sb,1)}° bij 90°, evenredig geschaald; richtwaarde, corrigeer na eerste stuk). ⚠ = been korter dan 0,7·V (${fmt(0.7*V,1)} mm): valt in de matrijs of is niet zetbaar. Binnenradius = ${fmt(r)} mm, V = ${V} mm.`;
   advise(L,A,t,num($('r').value),num($('k').value),V,dt,btol,src);
+  LAST={L,A,t,r,K,src,dt,a,b,face,m0,meas,M,ltol,btol};
   const air=$('rsrc').value==='air';
   riskCheck(t,r,K,m,V,air);
   genAdvice({t,r,K,V,m,src,M,F,L,A,req,a,b,air});
   renderAdv();
+  render3d();
   draw(L,A,t,a,b);
 }
 function calcCal(){
@@ -542,6 +560,85 @@ function renderTables(){
   $('tang').innerHTML='<tr><th>Kortste been (mm)</th>'+cl.map(c=>`<th class="n">${c}</th>`).join('')+'</tr>'+
    ANG.map((r,i)=>`<tr><td>${i?'>'+ANG[i-1][0]+(r[0]===Infinity?'':' t/m '+r[0]):'t/m '+r[0]}</td>`+[1,2,3,4].map(j=>`<td class="n">${dms(r[j])}</td>`).join('')+'</tr>').join('');
 }
+
+
+/* ===== 3D-viewer ===== */
+let LAST=null;
+const VW={rx:-0.55,ry:0.65,z:1,drag:null};
+function roundedFaces(L,A,t,r){
+  const P0=points(L,A),P1=offPoints(L,A,t),res=[];
+  [[P0,0],[P1,1]].forEach(([P,fi])=>{
+    const out=[P[0]];
+    for(let k=1;k<P.length-1;k++){
+      const a=P[k-1],b=P[k],c=P[k+1];
+      const l1=Math.hypot(b[0]-a[0],b[1]-a[1])||1,l2=Math.hypot(c[0]-b[0],c[1]-b[1])||1;
+      const u1=[(b[0]-a[0])/l1,(b[1]-a[1])/l1],u2=[(c[0]-b[0])/l2,(c[1]-b[1])/l2];
+      const ang=A[k-1],th=rad(Math.abs(ang)),pos=ang>0;
+      let R=(fi===0?(pos?r+t:r):(pos?r:r+t));
+      const dmax=0.45*Math.min(l1,l2),tn=Math.tan(th/2);
+      if(R*tn>dmax)R=dmax/tn;
+      const d=R*tn,T1=[b[0]-u1[0]*d,b[1]-u1[1]*d],sg=pos?1:-1,n1=[-u1[1]*sg,u1[0]*sg];
+      const C=[T1[0]+n1[0]*R,T1[1]+n1[1]*R],a0=Math.atan2(T1[1]-C[1],T1[0]-C[0]),sw=rad(ang),N=Math.max(2,Math.ceil(Math.abs(ang)/10));
+      for(let i=0;i<=N;i++){const q=a0+sw*i/N;out.push([C[0]+R*Math.cos(q),C[1]+R*Math.sin(q)])}
+    }
+    out.push(P[P.length-1]);res.push(out);
+  });
+  return res;
+}
+function stateGeom(kind,exag){
+  const S=LAST;if(kind==='nom')return{L:S.L,A:S.A,t:S.t,val:Math.abs(S.m0),d:[]};
+  const sg=Math.sign(S.m0)||1,k=(kind==='max'?sg:-sg)*($('vf').value/100),n=S.L.length,nb=S.A.length,sn=x=>Math.sign(x)||0;
+  const dL=S.L.map((_,i)=>sn(S.src[i].sm)*S.src[i].tol*k),dA=S.A.map((_,i)=>sn(S.src[n+i].sm)*S.src[n+i].tol*k),dT=sn(S.src[n+nb].sm)*S.dt*k;
+  const val=Math.abs(S.meas(S.L.map((x,i)=>x+dL[i]),S.A.map((x,i)=>x+dA[i]),S.t+dT,S.a,S.b));
+  const info=[];dL.forEach((x,i)=>x&&info.push(`L${i+1} ${x>0?'+':'−'}${fmt(Math.abs(x),2)}`));dA.forEach((x,i)=>x&&info.push(`Z${i+1} ${x>0?'+':'−'}${fmt(Math.abs(x),2)}°`));if(dT)info.push(`t ${dT>0?'+':'−'}${fmt(Math.abs(dT),2)}`);
+  return{L:S.L.map((x,i)=>x+dL[i]*exag),A:S.A.map((x,i)=>x+dA[i]*exag),t:S.t+dT*exag,val,d:info,dispL:S.L.map((x,i)=>x+dL[i])};
+}
+function render3d(){
+  const cv=$('v3d');if(!cv||!LAST)return;
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w)return;
+  cv.width=w*dpr;cv.height=h*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  const W=num($('dw').value)||100,ex=+$('vex').value,mode=document.querySelector('input[name=vm]:checked').value;
+  const S=LAST,nom=stateGeom('nom',1),cur=stateGeom(mode,ex),vals={nom:nom.val,min:stateGeom('min',1).val,max:stateGeom('max',1).val};
+  const Fn=roundedFaces(nom.L,nom.A,nom.t,S.r),Fc=mode==='nom'?Fn:roundedFaces(cur.L,cur.A,cur.t,S.r);
+  const all=[...Fn[0],...Fn[1],...Fc[0],...Fc[1]],xs=all.map(p=>p[0]),ys=all.map(p=>p[1]);
+  const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,cz=W/2;
+  const ext=Math.hypot(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),W),sc=Math.min(w,h)*0.62/ext*VW.z;
+  const cr=Math.cos(VW.rx),sr=Math.sin(VW.rx),cyw=Math.cos(VW.ry),syw=Math.sin(VW.ry);
+  const T=(x,y,z)=>{x-=cx;y-=cy;z-=cz;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y2=y*cr-z1*sr,z2=y*sr+z1*cr;return[w/2+x1*sc,h/2-y2*sc,z2]};
+  const loop=F=>[...F[0],...[...F[1]].reverse()];
+  const drawLoop=(F,z,style,dash)=>{const pts=loop(F).map(p=>T(p[0],p[1],z));g.beginPath();pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.strokeStyle=style;g.setLineDash(dash||[]);g.lineWidth=1;g.stroke();g.setLineDash([])};
+  const base=mode==='min'?[232,140,30]:mode==='max'?[190,60,60]:[60,130,200];
+  const faces=[];
+  const quad=(a,b,c,d)=>faces.push([a,b,c,d]);
+  [Fc[0],Fc[1]].forEach(F=>{for(let i=0;i<F.length-1;i++){const p=F[i],q=F[i+1];quad(T(p[0],p[1],0),T(q[0],q[1],0),T(q[0],q[1],W),T(p[0],p[1],W))}});
+  [0,1].forEach(e=>{const i0=e?Fc[0].length-1:0,j0=e?Fc[1].length-1:0,p=Fc[0][i0],q=Fc[1][j0];quad(T(p[0],p[1],0),T(q[0],q[1],0),T(q[0],q[1],W),T(p[0],p[1],W))});
+  [0,W].forEach(z=>faces.push(loop(Fc).map(p=>T(p[0],p[1],z))));
+  faces.forEach(f=>{f.z=f.reduce((s,q)=>s+q[2],0)/f.length;
+    let nx=0,ny=0,nz=0;for(let i=0;i<f.length;i++){const a=f[i],b=f[(i+1)%f.length];nx+=(a[1]-b[1])*(a[2]+b[2]);ny+=(a[2]-b[2])*(a[0]+b[0]);nz+=(a[0]-b[0])*(a[1]+b[1])}
+    const l=Math.hypot(nx,ny,nz)||1;f.sh=0.45+0.55*Math.abs((nx*-0.3+ny*0.5+nz*0.8)/l)});
+  faces.sort((a,b)=>a.z-b.z);
+  faces.forEach(f=>{g.beginPath();f.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();
+    g.fillStyle=`rgb(${base.map(c=>Math.round(c*f.sh)).join(',')})`;g.fill();g.strokeStyle='rgba(20,30,50,.35)';g.lineWidth=.6;g.stroke()});
+  if($('vg').checked&&mode!=='nom'){drawLoop(Fn,0,'#1c2430',[4,3]);drawLoop(Fn,W,'#1c2430',[4,3])}
+  // maatlijn
+  const P=offPoints(cur.L,cur.A,S.face==='opp'?cur.t:0),pa=P[S.a],pb=P[S.b],qa=T(pa[0],pa[1],W/2),qb=T(pb[0],pb[1],W/2);
+  g.strokeStyle='#127a3e';g.lineWidth=2;g.beginPath();g.moveTo(qa[0],qa[1]);g.lineTo(qb[0],qb[1]);g.stroke();
+  [qa,qb].forEach(q=>{g.fillStyle='#127a3e';g.beginPath();g.arc(q[0],q[1],4,0,7);g.fill()});
+  g.fillStyle='#1c2430';g.font='bold 13px system-ui';g.fillText(`${fmt(cur.val)} mm`,(qa[0]+qb[0])/2+8,(qa[1]+qb[1])/2-8);
+  g.font='12px system-ui';g.fillStyle='#667085';
+  g.fillText(`P${S.a}→P${S.b}:  min ${fmt(vals.min)}  |  nominaal ${fmt(vals.nom)}  |  max ${fmt(vals.max)} mm   (Δ ${fmt(vals.max-vals.min)})`,10,18);
+  $('v3dinfo').textContent=mode==='nom'?'Nominaal profiel.':`${mode==='min'?'Minimum':'Maximum'}-toestand (${$('vf').value}% van de tolerantie): ${cur.d.join(', ')||'geen afwijking'}.`;
+}
+(function(){const cv=$('v3d');
+  cv.addEventListener('mousedown',e=>{VW.drag=[e.clientX,e.clientY];cv.style.cursor='grabbing'});
+  window.addEventListener('mouseup',()=>{VW.drag=null;cv.style.cursor='grab'});
+  window.addEventListener('mousemove',e=>{if(!VW.drag)return;VW.ry+=(e.clientX-VW.drag[0])*0.01;VW.rx+=(e.clientY-VW.drag[1])*0.01;VW.rx=Math.max(-1.55,Math.min(1.55,VW.rx));VW.drag=[e.clientX,e.clientY];render3d()});
+  cv.addEventListener('wheel',e=>{e.preventDefault();VW.z=Math.max(.3,Math.min(5,VW.z*(e.deltaY<0?1.1:.9)));render3d()},{passive:false});
+  $('vreset').onclick=()=>{VW.rx=-0.55;VW.ry=0.65;VW.z=1;render3d()};
+  ['vg','vex','vf'].forEach(id=>$(id).addEventListener('input',render3d));
+  document.querySelectorAll('input[name=vm]').forEach(e=>e.addEventListener('change',render3d));
+  window.addEventListener('resize',render3d);
+})();
 
 document.addEventListener('input',e=>{
   const d=e.target.dataset;
