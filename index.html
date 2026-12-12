@@ -169,6 +169,11 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <div id="dwg" style="margin-top:10px;border:1px solid var(--line);background:#fff"></div>
     <div class="note">DXF (R12): laag SNIJ = buitencontour, ZET = zetlijnen (gestreept), TEKST = zetinfo; eenheid mm, nulpunt linksonder. Zetlijnposities zijn hartlijn-zet vanaf de blankrand met de huidige K-factor.</div>
   </div>
+  <div class="card" id="chgCard" style="display:none"><h2>Wijzigingen t.o.v. import</h2>
+    <div class="note" id="chgNote" style="margin-top:0"></div>
+    <div class="row noprint"><button id="cSvg">Wijzigingstekening (SVG)</button><button id="cPdf">Wijzigingstekening (PDF / afdrukken)</button><button id="cReset">Terug naar import</button></div>
+    <div id="chg" style="margin-top:10px;border:1px solid var(--line);background:#fff"></div>
+  </div>
   <div class="card"><h2>3D-viewer – min / max tolerantie</h2>
     <div class="row noprint" style="margin:0 0 8px">
       <label style="display:flex;gap:4px;align-items:center"><input type="radio" name="vm" value="nom" checked>Nominaal</label>
@@ -924,6 +929,7 @@ function buildDrawing(){
    S.M?`Kritische maat P${S.a}→P${S.b} (${S.face==='opp'?'tegenoverliggend vlak':'profiellijn'}): ${fmt(Math.abs(S.m0))} mm, worst case ±${fmt(S.M.wc)} / statistisch ±${fmt(S.M.rss)} mm`:'',
    (()=>{const kl=legs.map((l,i)=>l.key?`L${i+1} ${fmt(l.L,1)} ±${fmt(S.ltol?S.ltol[i]:l.tol,2)}`:null).filter(Boolean),kb=bends.map((b,i)=>b.key?`Z${i+1} ${fmt(b.a,0)}° ${dms(S.btol?S.btol[i]:b.tol)}`:null).filter(Boolean),all=[...kl,...kb];
      return all.length?`Omkaderde maten = kritisch: ${all.join(' · ')}. Overige maten volgens ${NT.gen}.`:''})(),
+   (()=>{const ch=chgList();return ch&&ch.c.length?`Aangepast t.o.v. import (${BASE.name}): ${ch.c.map(x=>`${x.n} ${fmt(x.o,2)}→${fmt(x.v,2)}${x.u}`).join(', ')}.`:''})(),
    S.F?`Afwikkeling ${fmt(total)} mm, tolerantie worst case ±${fmt(S.F.wc)} mm`:'',
    `Breedte ${fmt(profW())} mm. Onbemaatte zetradii = binnenradius ${fmt(g.r)} mm. Braam aan binnenzijde zet.`];
   o+=TX(10,ny,'Toleranties & noten',{b:1});nt.filter(Boolean).forEach((x,i)=>o+=TX(10,ny+6+i*5,x,{s:2.5}));
@@ -933,7 +939,62 @@ function buildDrawing(){
   o+=TX(bx+73,by+17,'Tekeningnr.',{s:1.8,c:'#555'})+TX(bx+73,by+22,$('dnr').value,{s:3,b:1})+TX(bx+73,by+29,'Getekend / datum',{s:1.8,c:'#555'})+TX(bx+73,by+34,`${$('dby').value||'-'}  ${new Date().toISOString().slice(0,10)}`,{s:2.8})+TX(bx+73,by+5,'Blad 1/1 · mm',{s:2.4});
   return o+'</svg>';
 }
-function renderDwg(){if(!LAST)return;$('dwg').innerHTML=buildDrawing().replace('width="297mm" height="210mm"','style="width:100%;height:auto;display:block"')}
+let BASE=null;
+function chgList(){
+  if(!BASE)return null;const g=profileGeom(),c=[];const eps=.015,ea=.05;
+  if(g.L.length!==BASE.L.length)return{struct:true,c:[{n:'Aantal benen',o:BASE.L.length,v:g.L.length,u:''}]};
+  if(Math.abs(g.t-BASE.t)>eps)c.push({k:'t',n:'Plaatdikte t',o:BASE.t,v:g.t,u:'mm'});
+  if(!isNaN(BASE.r)&&Math.abs(g.r-BASE.r)>eps)c.push({k:'r',n:'Binnenradius',o:BASE.r,v:g.r,u:'mm'});
+  g.L.forEach((l,i)=>{if(Math.abs(l-BASE.L[i])>eps)c.push({k:'L',i,n:'Been L'+(i+1),o:BASE.L[i],v:l,u:'mm'})});
+  g.A.forEach((a,i)=>{if(Math.abs(a-BASE.A[i])>ea)c.push({k:'A',i,n:'Zet Z'+(i+1),o:BASE.A[i],v:a,u:'°'})});
+  return{struct:false,c};
+}
+function buildChangeDrawing(){
+  const ch=chgList(),g=profileGeom();if(!ch||!ch.c.length)return '';
+  const W=297,H=210;let o=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="297mm" height="210mm" font-family="Arial,Helvetica,sans-serif"><rect width="${W}" height="${H}" fill="#fff"/><rect x="5" y="5" width="287" height="200" fill="none" stroke="#000" stroke-width=".6"/>`;
+  o+=TX(10,12,'Wijzigingen t.o.v. geïmporteerd ontwerp',{s:4,b:1})+TX(10,17.5,`${BASE.name} · ${$('dtitle').value} · tekening ${$('dnr').value} · ${new Date().toISOString().slice(0,10)}`,{s:2.6,c:'#555'});
+  const chL=new Set(ch.c.filter(x=>x.k==='L').map(x=>x.i)),chA=new Set(ch.c.filter(x=>x.k==='A').map(x=>x.i));
+  if(!ch.struct){
+    const P0=points(BASE.L,BASE.A),P1=points(g.L,g.A),F=roundedFaces(g.L,g.A,g.t,g.r),loop=[...F[0],...[...F[1]].reverse()];
+    const all=[...P0,...P1,...loop],xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),bx=Math.min(...xs),by=Math.min(...ys),bw=Math.max(...xs)-bx||1,bh=Math.max(...ys)-by||1;
+    const x0=10,y0=24,w=165,h=150,m=26,sc=Math.min((w-2*m)/bw,(h-2*m)/bh,10),ox=x0+(w-bw*sc)/2-bx*sc,oy=y0+(h+bh*sc)/2+by*sc,X=p=>ox+p[0]*sc,Y=p=>oy-p[1]*sc;
+    const pl=Q=>Q.map((p,i)=>(i?'L':'M')+X(p).toFixed(2)+' '+Y(p).toFixed(2)).join(' ');
+    o+=`<path d="${pl(loop)} Z" fill="#eef3f9" stroke="#000" stroke-width=".4"/>`;
+    o+=`<path d="${pl(P0)}" fill="none" stroke="#6b7280" stroke-width=".5" stroke-dasharray="2 1.2"/>`;
+    o+=`<path d="${pl(P1)}" fill="none" stroke="#000" stroke-width=".25"/>`;
+    g.L.forEach((Lk,k)=>{const p=P1[k],q=P1[k+1],isC=chL.has(k);
+      if(isC)o+=LN(X(p),Y(p),X(q),Y(q),'#d92d20',1.1);
+      const mx=(X(p)+X(q))/2,my=(Y(p)+Y(q))/2,dx=X(q)-X(p),dy=Y(q)-Y(p),l=Math.hypot(dx,dy)||1;let ang=Math.atan2(dy,dx)*180/Math.PI;if(ang>90||ang<-90)ang+=180;
+      const nx=dy/l,ny=-dx/l,sd=(nx*(mx-ox)+ny*(my-oy))>=0?1:-1,txt=isC?`L${k+1}: ${fmt(BASE.L[k],2)} → ${fmt(Lk,2)} (${Lk-BASE.L[k]>0?'+':''}${fmt(Lk-BASE.L[k],2)})`:`L${k+1} ${fmt(Lk,1)}`;
+      o+=TX(mx+nx*sd*7,my+ny*sd*7,txt,{a:'middle',r:ang,s:isC?2.6:2.2,b:isC,c:isC?'#d92d20':'#555'})});
+    g.A.forEach((a,i)=>{const v=P1[i+1],u1=[P1[i+1][0]-P1[i][0],P1[i+1][1]-P1[i][1]],u2=[P1[i+2][0]-P1[i+1][0],P1[i+2][1]-P1[i+1][1]],l1=Math.hypot(...u1),l2=Math.hypot(...u2),bs=[u2[0]/l2-u1[0]/l1,u2[1]/l2-u1[1]/l1],lb=Math.hypot(...bs)||1,sg=a>0?-1:1,isC=chA.has(i);
+      const txx=X(v)+bs[0]/lb*sg*11,tyy=Y(v)-bs[1]/lb*sg*11;
+      o+=TX(txx,tyy,isC?`Z${i+1}: ${fmt(Math.abs(BASE.A[i]),1)}° → ${fmt(Math.abs(a),1)}°`:`Z${i+1} ${fmt(Math.abs(a),0)}°`,{a:'middle',s:isC?2.6:2.2,b:isC,c:isC?'#d92d20':'#555'})});
+    o+=LN(x0+3,y0+h-12,x0+13,y0+h-12,'#6b7280',.5,'2 1.2')+TX(x0+15,y0+h-11,'import (profiellijn)',{s:2.3})+LN(x0+3,y0+h-7,x0+13,y0+h-7,'#d92d20',1.1)+TX(x0+15,y0+h-6,'gewijzigde maat/hoek',{s:2.3})+TX(x0+3,y0+h-2,`Schaal 1:${fmt(1/sc,1)} · vlak = huidig ontwerp`,{s:2.1,c:'#555'});
+  }
+  // tabel
+  const tx0=182;o+=TX(tx0,26,'Gewijzigde onderdelen',{s:3,b:1});
+  ['Onderdeel','Import','Nu','Δ'].forEach((h,i)=>o+=TX([tx0,tx0+34,tx0+58,tx0+82][i],33,h,{s:2.3,b:1}));
+  o+=LN(tx0,34.5,290,34.5,'#000',.2);
+  ch.c.forEach((x,i)=>{const y=40+i*5.2,d=x.v-x.o;
+    [x.n,fmt(x.o,2)+x.u,fmt(x.v,2)+x.u,(d>0?'+':'')+fmt(d,2)+x.u].forEach((v,k)=>o+=TX([tx0,tx0+34,tx0+58,tx0+82][k],y,v,{s:2.5,c:'#d92d20',b:k===3}))});
+  const ny=Math.max(60,40+ch.c.length*5.2+8);
+  o+=TX(tx0,ny,'Toelichting',{s:2.8,b:1});
+  const why=[];
+  if(ch.c.some(x=>x.k==='r'))why.push(`Binnenradius volgt uit zetmethode (${$('rsrc').value==='air'?'luchtbuigen, V='+CUR.V+' mm':'vaste radius'}); maten uitwendig (profiellijn) blijven gelijk, afwikkeling verandert.`);
+  if(ch.c.some(x=>x.k==='t'))why.push('Plaatdikte aangepast aan materiaal/dikte-norm.');
+  if(ch.c.some(x=>x.k==='L'||x.k==='A'))why.push('Benen/hoeken handmatig of door de tool aangepast; controleer de tolerantie-opbouw.');
+  if(ch.struct)why.push('Aantal benen verschilt van de import: geen overlay mogelijk.');
+  why.push(`Afwikkeling nu ${fmt(flatPositions(g).total)} mm.`);
+  const wr=[];why.forEach(x=>{let ln='';x.split(' ').forEach(w=>{if((ln+' '+w).length>58){wr.push(ln);ln=w}else ln=ln?ln+' '+w:w});wr.push(ln);wr.push('')});
+  wr.forEach((x,i)=>o+=TX(tx0,ny+6+i*4.2,x,{s:2.3}));
+  return o+'</svg>';
+}
+function renderChg(){const card=$('chgCard');if(!BASE){card.style.display='none';return}
+  const ch=chgList();if(!ch||!ch.c.length){card.style.display='none';return}
+  card.style.display='';$('chgNote').innerHTML=`Ontwerp wijkt af van de import (<b>${esc(BASE.name)}</b>): ${ch.c.map(x=>`<b>${x.n}</b> ${fmt(x.o,2)}→${fmt(x.v,2)}${x.u}`).join(', ')}. Rood = gewijzigd, grijs gestippeld = import.`;
+  $('chg').innerHTML=buildChangeDrawing().replace('width="297mm" height="210mm"','style="width:100%;height:auto;display:block"')}
+function renderDwg(){renderChg();if(!LAST)return;$('dwg').innerHTML=buildDrawing().replace('width="297mm" height="210mm"','style="width:100%;height:auto;display:block"')}
 function dxfFlat(){
   const g=profileGeom(),{pos,total}=flatPositions(g),W=profW(),f=v=>(+v).toFixed(4);
   const ln=(l,x1,y1,x2,y2)=>`0\nLINE\n8\n${l}\n10\n${f(x1)}\n20\n${f(y1)}\n30\n0.0\n11\n${f(x2)}\n21\n${f(y2)}\n31\n0.0\n`;
@@ -954,6 +1015,11 @@ function dl(name,mime,data){const a=document.createElement('a');a.href=URL.creat
   $('ePdf').onclick=()=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.appendChild(f);
     f.contentDocument.write('<!DOCTYPE html><html><head><style>@page{size:A4 landscape;margin:0}html,body{margin:0}svg{width:297mm;height:210mm;display:block}</style></head><body>'+buildDrawing()+'</body></html>');f.contentDocument.close();
     setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},250)};
+  $('cSvg').onclick=()=>dl(`wijzigingen-${$('dnr').value}.svg`,'image/svg+xml',buildChangeDrawing());
+  $('cPdf').onclick=()=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.appendChild(f);
+    f.contentDocument.write('<!DOCTYPE html><html><head><style>@page{size:A4 landscape;margin:0}html,body{margin:0}svg{width:297mm;height:210mm;display:block}</style></head><body>'+buildChangeDrawing()+'</body></html>');f.contentDocument.close();
+    setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},250)};
+  $('cReset').onclick=()=>{if(BASE){const r=BASE;legs=r.L.map(l=>({L:Math.round(l*100)/100,tol:.2}));bends=r.A.map(a=>({a:Math.round(Math.abs(a)*10)/10,dir:a>0?1:-1,tol:.5}));$('t').value=fmt(Math.round(r.t*100)/100,2);if(!isNaN(r.r)){$('rsrc').value='man';$('r').value=fmt(Math.round(r.r*100)/100,2)}renderInputs();renderHoles();calc()}};
   $('dw2').addEventListener('input',()=>{$('dw').value=$('dw2').value;calc()});
   $('dw').addEventListener('input',()=>{$('dw2').value=$('dw').value});
 })();
@@ -1080,6 +1146,7 @@ function applySection(){
   if(!isNaN(r.r)){$('rsrc').value='man';$('r').value=fmt(Math.round(r.r*100)/100,2)}
   $('dw').value=String(Math.round(r.W*10)/10).replace('.',',');$('dw2').value=$('dw').value;
   delete $('k').dataset.man;$('tauto').value='1';
+  BASE={name:IMP?IMP.name:'import',t:r.t,r:r.r,L:r.L.slice(),A:r.bends.map(b=>b.a*b.dir)};
   renderInputs();holes=[];renderHoles();$('pa').value=0;$('pb').value=legs.length;calc();
 }
 (function(){
