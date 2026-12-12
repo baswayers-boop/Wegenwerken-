@@ -91,6 +91,10 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
 
   <div class="card">
     <h2>Normen</h2>
+    <div class="grid" style="margin-bottom:10px">
+      <label style="grid-column:1/3">Design intent (stelt normen voor)<select id="intent"></select></label>
+    </div>
+    <div id="intinfo" class="note" style="margin:0 0 10px"></div>
     <div class="grid">
       <label>Algemene toleranties<select id="nsrc2" disabled><option>zie "Tolerantiebron" hierboven</option></select></label>
       <label>ISO 2768-2 vorm &amp; plaats<select id="n2"><option value="">Niet vermelden</option><option value="H">H</option><option value="K">K</option><option value="L">L</option></select></label>
@@ -192,7 +196,7 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <h2>Breukrisico per zet</h2>
     <table id="risk"></table>
     <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="simalways">Toon buigsimulatie altijd</label>
-    <div class="note">Benutting = r<sub>min,eff</sub> ÷ r, met r<sub>min</sub> uit de materiaaldatabase × factoren voor walsrichting, snijkant, temperatuur en 1,3× bij hem (≥150°). De buitenvezelrek (en A80) is informatief. &lt;75% laag, 75–100% let op, &gt;100% hoog. Richtwaarde uit database; bevestig met proefzet, zeker bij gebruikte kwaliteit en charge.</div>
+    <div class="note">Benutting = r<sub>min,eff</sub> ÷ r, met r<sub>min</sub> uit de materiaaldatabase × factoren voor walsrichting, snijkant, temperatuur en 1,3× bij hem (≥150°). De buitenvezelrek (en A80) is informatief. Drempel 'let op' = 75% (60% bij intent 'Veiligheidskritisch'); &gt;100% hoog. Richtwaarde uit database; bevestig met proefzet, zeker bij gebruikte kwaliteit en charge.</div>
   </div>
 
   <div class="card">
@@ -484,6 +488,52 @@ function normTxt(){
   if(n13)lines.push(`Randtoestand: ISO 13715, ${n13}`);
   return{gen,lines};
 }
+
+/* ===== design intent -> normvoorstel ===== */
+let RT=0.75;
+const INTENT={
+ none:{n:'Geen voorstel (zelf kiezen)'},
+ constr:{n:'Constructie / lasdeel (niet-kritische maten)',cls:'c',n2:'L',tc:'n',n9:'maattolerantieklasse 2',n13:'+0,3',rt:.75,
+   why:{cls:'Grove klasse volstaat: maten worden bij het lassen toch gecorrigeerd.',n2:'Vorm/plaats grof (L).',tc:'Normale dikteklasse is goedkoper en voor constructie voldoende.',n9:'Snijkwaliteit klasse 2.',n13:'Kleine braam acceptabel.'},
+   note:'Lasconstructies: lastoleranties apart specificeren (ISO 13920); de maat over gelaste delen wordt bepaald door de las, niet door de zet.'},
+ behuizing:{n:'Behuizing / kast (standaard plooiwerk)',cls:'m',n2:'K',tc:'n',n9:'maattolerantieklasse 2',n13:'−0,3',rt:.75,
+   why:{cls:'Klasse m is de gangbare standaard voor plooiwerk.',n2:'K (middel) voor haaksheid/vlakheid van panelen.',tc:'Normale dikteklasse.',n9:'Klasse 2 voldoet bij montage met speling.',n13:'Rand ontbraamd: veilig bij bediening en montage.'}},
+ zicht:{n:'Zichtwerk / design (uiterlijk telt)',cls:'m',n2:'K',tc:'s',n9:'maattolerantieklasse 1',n13:'−0,3',rt:.75,rg:'1',rq:'1',
+   why:{cls:'Klasse m; strakkere spleten via eigen tolerantie op kritieke maten.',n2:'K voor vlakheid.',tc:'Nauwkeurige dikteklasse: gelijkmatigere zet en spleten.',n9:'Snijkwaliteit klasse 1: minder nabewerking.',n13:'Rand gebroken voor uiterlijk en veiligheid.',rg:'Zetlijn dwars op walsrichting: geen scheurtjes/sinaasappelhuid aan het oppervlak.',rq:'Gefreesde/ontbraamde snijkant aan de buitenzijde van de zet.'},
+   note:'Zichtwerk: let op zetlijnen, krassen en richting van het oppervlak (schuurrichting); kies de zetrichting zodat het zichtvlak niet de buitenzijde van de zet is waar nodig.'},
+ prec:{n:'Precisie-montage / passende delen',cls:'f',n2:'H',tc:'s',n9:'maattolerantieklasse 1',n13:'−0,3',rt:.75,
+   why:{cls:'Klasse f is de strakste algemene klasse; voor maten over een zet vaak niet haalbaar zonder eigen tolerantie.',n2:'H voor vlakheid en positie van interfaces.',tc:'Nauwkeurige dikteklasse: dikte telt direct mee in maten op het tegenoverliggende vlak.',n9:'Klasse 1 voor gatposities en blankmaten.',n13:'Rand gebroken voor passing.'},
+   note:'Precisie: geef kritische maten een eigen tolerantie op de tekening (niet via de algemene klasse), referentie op een gezette flens, en kalibreer K per machine/materiaal/dikte. De tool toont of de worst case de eis haalt.'},
+ veilig:{n:'Veiligheidskritisch / dragend (breuk mag niet)',cls:'m',n2:'K',tc:'s',n9:'maattolerantieklasse 1',n13:'−0,3',rt:.6,rg:'1',rq:'1',
+   why:{cls:'Klasse m.',n2:'K voor vorm.',tc:'Nauwkeurige dikte: minder spreiding in sterkte.',n9:'Snijkwaliteit klasse 1: minder kerfwerking.',n13:'Rand gebroken: geen scheurinitiatie aan de randen.',rg:'Zetlijn dwars op walsrichting.',rq:'Gefreesde/ontbraamde snijkant aan de buitenzijde van de zet.'},
+   note:'Breukdrempel aangescherpt tot 60% benutting (standaard 75%). Documenteer zetproef (EN ISO 7438) en materiaalcertificaat per charge.'},
+ serie:{n:'Grote serie / kostengedreven',cls:'c',n2:'L',tc:'n',n9:'maattolerantieklasse 2',n13:'+0,3',rt:.75,
+   why:{cls:'Grove klasse: lagere kosten, minder uitval door te strakke maten.',n2:'L.',tc:'Normale dikteklasse.',n9:'Klasse 2.',n13:'Kleine braam acceptabel.'},
+   note:'Serie: reken met RSS (statistische tolerantie) als de gewenste tolerantie realistisch is, en kalibreer K één keer goed.'},
+ proto:{n:'Prototype / één stuk',cls:'m',n2:'',tc:'n',n9:'',n13:'',rt:.75,
+   why:{cls:'Klasse m als redelijke standaard.',n2:'Niet nodig.',tc:'Normale dikteklasse.',n9:'Niet nodig.',n13:'Niet nodig.'},
+   note:'Prototype: eerste stuk meten en K / machinehoek corrigeren.'}
+};
+const INT_MAP=[['cls','Tolerantieklasse ISO 2768-1','cls'],['n2','ISO 2768-2','n2'],['tc','Dikteklasse','tc'],['n9','ISO 9013','n9'],['n13','ISO 13715','n13'],['rg','Walsrichting','rg'],['rq','Snijkant','rq']];
+function applyIntent(){
+  const it=INTENT[$('intent').value];if(!it||!it.cls&&it.cls!==''){RT=.75;return}
+  $('src').value='iso';$('tauto').value='1';
+  INT_MAP.forEach(([k,,id])=>{if(it[k]!==undefined)$(id).value=it[k]});
+  RT=it.rt||.75;
+}
+function intentInfo(){
+  const k=$('intent').value,it=INTENT[k];if(!it||k==='none'){$('intinfo').innerHTML='Kies een intent voor een normvoorstel; alle velden blijven aanpasbaar.';return}
+  const diff=INT_MAP.filter(([key,,id])=>it[key]!==undefined&&$(id).value!==it[key]).map(x=>x[1]);
+  const lbl={f:'f',m:'m',c:'c',v:'v'};
+  $('intinfo').innerHTML=`<b>Voorstel:</b> ISO 2768-${it.cls}${it.n2||''}; dikte ${it.tc==='s'?'nauwkeurig':'normaal'}${it.n9?'; ISO 9013 '+it.n9:''}${it.n13?'; ISO 13715 '+it.n13:''}; breukdrempel ${Math.round((it.rt||.75)*100)}%.<br>`+
+   Object.entries(it.why).map(([a,b])=>`• ${b}`).join('<br>')+(it.note?`<br><b>Let op:</b> ${it.note}`:'')+
+   (diff.length?`<br><span style="color:var(--warn)"><b>Afwijkend van voorstel:</b> ${diff.join(', ')}.</span>`:'<br><span style="color:var(--ok)">Instellingen volgen het voorstel.</span>');
+}
+(function(){
+  $('intent').innerHTML=Object.entries(INTENT).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+  $('intent').addEventListener('change',()=>{applyIntent();delete $('k').dataset.man;calc()});
+})();
+
 let ADV=[];const addAdv=(l,x)=>ADV.push({l,x});
 function renderAdv(){const ord={bad:0,warn:1,info:2,ok:3},ic={bad:'⛔',warn:'⚠️',info:'💡',ok:'✅'},cl={bad:'v-bad',warn:'v-warn',info:'v-inf',ok:'v-ok'};
   const a=[...ADV].sort((x,y)=>ord[x.l]-ord[y.l]);
@@ -492,14 +542,14 @@ function riskCheck(t,r,K,m,V,air){
   const f=num($('rg').value)*num($('rq').value)*num($('rt2').value);
   const rows=bends.map((b,i)=>{const hem=b.a>=150?1.3:1;
     const rmin=m.rm*t*f*hem,eps=t*(1-K)/(r+K*t)*100,use=rmin/Math.max(r,1e-6);
-    return{i,rmin,rtmin:m.rm*f*hem,eps:eps*f*hem,use,lvl:use>1?'bad':use>.75?'warn':'ok',a:b.a}});
+    return{i,rmin,rtmin:m.rm*f*hem,eps:eps*f*hem,use,lvl:use>1?'bad':use>RT?'warn':'ok',a:b.a}});
   $('risk').innerHTML='<tr><th>Zet</th><th class="n">Hoek</th><th class="n">r/t</th><th class="n">min. r/t</th><th class="n">r<sub>min,eff</sub> mm</th><th class="n">Buitenvezelrek</th><th class="n">Benutting</th><th>Niveau</th></tr>'+
    rows.map(x=>`<tr><td>Z${x.i+1}</td><td class="n">${fmt(x.a,0)}°</td><td class="n">${fmt(r/t,2)}</td><td class="n">${fmt(x.rtmin,2)}</td><td class="n">${fmt(x.rmin)}</td><td class="n">${fmt(x.eps,1)}% (A80 ${m.A||20}%)</td><td class="n">${fmt(x.use*100,0)}%</td><td><b style="color:var(--${x.lvl==='ok'?'ok':x.lvl==='warn'?'warn':'bad'})">${x.lvl==='ok'?'Laag':x.lvl==='warn'?'Let op':'Hoog'}</b></td></tr>`).join('');
   const worst=rows.reduce((a,b)=>b.use>a.use?b:a,rows[0]);
   if(!worst){SIM=null;updateSim();return}
-  SIM={t,r,K,theta:Math.max(...bends.map(b=>b.a)),rmin:worst.rmin,use:worst.use,rt:r/t,rrec:Math.max(r,worst.rmin/.75)};updateSim();
+  SIM={t,r,K,theta:Math.max(...bends.map(b=>b.a)),rmin:worst.rmin,use:worst.use,rt:r/t,rrec:Math.max(r,worst.rmin/RT)};updateSim();
   if(worst.lvl!=='ok'){
-    const rneed=worst.rmin/.75;let tip='';
+    const rneed=worst.rmin/RT;let tip='';
     if(air){const Vn=rneed/(m.vp/100),Vs=VS.find(v=>v>=Vn);tip=Vs?` Vergroot de V-matrijs naar ≥ ${Vs} mm (r ≈ ${fmt(Vs*m.vp/100)} mm, min. been ${fmt(.7*Vs,1)} mm).`:' Vereiste radius ligt buiten het matrijzenbereik: kies zachter materiaal of ander procédé.'}
     else tip=` Vergroot de binnenradius naar ≥ ${fmt(rneed)} mm.`;
     if(num($('rg').value)>1)tip+=' Zet de zetlijn dwars op de walsrichting (verlaagt de benodigde radius).';
@@ -547,6 +597,8 @@ function flat(L,A,t,r,K){
 function calc(){
   applyMat();
   ADV=[];
+  intentInfo();
+  if(INTENT[$('intent').value]&&INTENT[$('intent').value].note)addAdv('info','<b>'+INTENT[$('intent').value].n+':</b> '+INTENT[$('intent').value].note);
   $('ninfo').innerHTML=normTxt().lines.map(x=>'• '+x).join('<br>')+`<br>• Dikte-norm: ${curNm()}${$('ndt').value==='auto'?' (uit materiaal)':' (alleen label; % uit database)'}`;
   const t=num($('t').value),dt=num($('dt').value),r=num($('r').value),K=num($('k').value);
   const cls=$('cls').value,auto=$('src').value==='iso';
@@ -1026,7 +1078,7 @@ function updateSim(){
   const card=$('simcard');
   if(!SIM){card.style.display='none';return}
   const why=[];if(SIM.rt<1.5)why.push(`r/t = ${fmt(SIM.rt,2)} (< 1,5: radius ligt dicht bij de plaatdikte)`);
-  if(SIM.use>0.75)why.push(`breukrisico ${SIM.use>1?'hoog':'verhoogd'} (benutting ${fmt(SIM.use*100,0)}%)`);
+  if(SIM.use>RT)why.push(`breukrisico ${SIM.use>1?'hoog':'verhoogd'} (benutting ${fmt(SIM.use*100,0)}%)`);
   const show=why.length>0||$('simalways').checked;
   card.style.display=show?'block':'none';
   $('simwhy').innerHTML=why.length?'Getoond omdat: '+why.join('; ')+'.':'Handmatig ingeschakeld.';
@@ -1056,9 +1108,9 @@ function simPanel(g,x0,y0,w,h,P,phiDeg,s,title,ok){
     [.3,.5,.7].forEach(f=>{const a=phi*f,bx=ro*Math.sin(a),by=ro-ro*Math.cos(a),ix=-Math.sin(a),iy=Math.cos(a)*-1*-1; // naar middelpunt: (−sin a, +cos a)
       const tx=Math.cos(a),ty=Math.sin(a),wv=.16*t,dd=dep*grow;
       g.fillStyle='#111';g.beginPath();g.moveTo(X(bx-tx*wv),Y(by-ty*wv));g.lineTo(X(bx+tx*wv),Y(by+ty*wv));g.lineTo(X(bx-Math.sin(a)*dd),Y(by+Math.cos(a)*dd));g.closePath();g.fill()})}
-  else if(use>.75&&phiDeg>0.7*P.theta){g.fillStyle='rgba(161,92,7,.8)';[.35,.5,.65].forEach(f=>{const a=phi*f;g.beginPath();g.arc(X(ro*Math.sin(a)),Y(ro-ro*Math.cos(a))+2,1.6,0,7);g.fill()})}
+  else if(use>RT&&phiDeg>0.7*P.theta){g.fillStyle='rgba(161,92,7,.8)';[.35,.5,.65].forEach(f=>{const a=phi*f;g.beginPath();g.arc(X(ro*Math.sin(a)),Y(ro-ro*Math.cos(a))+2,1.6,0,7);g.fill()})}
   // tekst
-  const eps=t*(1-K)/(r+K*t)*100,lvl=use>1?'bad':use>.75?'warn':'ok',c=lvl==='ok'?'#127a3e':lvl==='warn'?'#a15c07':'#b42318';
+  const eps=t*(1-K)/(r+K*t)*100,lvl=use>1?'bad':use>RT?'warn':'ok',c=lvl==='ok'?'#127a3e':lvl==='warn'?'#a15c07':'#b42318';
   g.fillStyle='#1c2430';g.font='bold 12px system-ui';g.fillText(title,x0+10,y0+18);
   g.font='12px system-ui';g.fillText(`r = ${fmt(r)} mm  ·  r/t = ${fmt(r/t,2)}  ·  min. r/t = ${fmt(rmin/t,2)}`,x0+10,y0+34);
   g.fillText(`rek buitenvezel ≈ ${fmt(eps,1)}%  ·  benutting ${fmt(use*100,0)}%`,x0+10,y0+50);
