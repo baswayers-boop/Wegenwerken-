@@ -964,6 +964,7 @@ function renderHoles(){
    <td class="hres" data-i="${i}"></td><td><button class="x" data-hdel="${i}">×</button></td></tr>`).join('');
 }
 let HV=null;
+const x_len=(d,type,t)=>(type==='s'?2.4*d:d)+2*Math.max(t,2);
 function holeCheck(t,r,K){
   const rows=[];
   holes.forEach((h,i)=>{
@@ -972,16 +973,19 @@ function holeCheck(t,r,K){
     const edge=h.c-h.d/2,dt=edge-oss,big=h.type==='s'||h.d>25,req=(big?4:2.5)*t+r;
     const lvl=dt<0?'bad':dt>=req?'ok':dt>=0.6*req?'warn':'bad';
     const eps=t*(1-K)/(r+K*t),delta=dt>=req?0:Math.min(.6,eps*.5*(dt<0?1.5:Math.pow(Math.max(0,1-dt/req),1.5)));
-    rows.push({i,k,dt,req,lvl,h,big,delta,ba:rad(a)*(r+K*t)});
+    const sw=Math.max(t,1.5),sL=x_len(h.d,h.type,t),mg=Math.max(.5*t,1),fits=dt>=sw+2*mg,gap=(dt-sw)/2;
+    const slot={w:sw,L:sL,xc:-(dt/2),fits,gap,mg};
+    rows.push({i,k,dt,req,lvl,h,big,delta,slot,ba:rad(a)*(r+K*t)});
     const cell=document.querySelector(`.hres[data-i="${i}"]`);
     if(cell)cell.innerHTML=`<b style="color:var(--${lvl==='ok'?'ok':lvl==='warn'?'warn':'bad'})">${fmt(dt,1)} mm</b> (min. ${fmt(req,1)})`;
   });
   HV={rows,t,r,K};renderHoleVis();
   const bad=rows.filter(x=>x.lvl==='bad'),warn=rows.filter(x=>x.lvl==='warn');
+  const slotTxt=x=>x.dt<0?'':x.slot.fits?` Ontlastingsgleuf: ${fmt(x.slot.w,1)} × ${fmt(x.slot.L,1)} mm, parallel aan de zetlijn, midden ${fmt(-x.slot.xc,1)} mm vóór het buigbegin.`:` Ontlastingsgleuf past niet (te weinig ruimte tussen gat en zet).`;
   const desc=x=>`${x.h.type==='s'?'sleuf':'gat'} ${fmt(x.h.d,1)} bij Z${x.k+1}`;
   const mv=x=>{const need=x.req-x.dt;return `verplaats ≥ ${fmt(need,1)} mm van de zet af (hart ≥ ${fmt(x.h.c+need,1)} mm)`};
-  bad.forEach(x=>addAdv('bad',x.dt<0?`<b>${desc(x)} ligt in de buigzone</b> (rand ${fmt(-x.dt,1)} mm voorbij het buigbegin): het gat vervormt of scheurt. ${mv(x)}, of maak het gat ná het zetten (lasersnij/boor), of gebruik een ontlastingsgleuf.`:`${desc(x)}: rand ligt ${fmt(x.dt,1)} mm van het buigbegin, minimaal ${fmt(x.req,1)} mm (2,5/4·t + r). Gat wordt ovaal en zet uit. ${mv(x)}, of maak het gat ná het zetten.`));
-  warn.forEach(x=>addAdv('warn',`${desc(x)}: afstand ${fmt(x.dt,1)} mm tegen aanbevolen ${fmt(x.req,1)} mm; lichte vervorming mogelijk. Controleer op het eerste stuk, of verplaats ${fmt(x.req-x.dt,1)} mm.`));
+  bad.forEach(x=>addAdv('bad',x.dt<0?`<b>${desc(x)} ligt in de buigzone</b> (rand ${fmt(-x.dt,1)} mm voorbij het buigbegin): het gat vervormt of scheurt. ${mv(x)}, of maak het gat ná het zetten (lasersnij/boor). Een ontlastingsgleuf helpt hier niet.`:`${desc(x)}: rand ligt ${fmt(x.dt,1)} mm van het buigbegin, minimaal ${fmt(x.req,1)} mm (2,5/4·t + r). Gat wordt ovaal en zet uit. ${mv(x)}, of maak het gat ná het zetten.${slotTxt(x)}`));
+  warn.forEach(x=>addAdv('warn',`${desc(x)}: afstand ${fmt(x.dt,1)} mm tegen aanbevolen ${fmt(x.req,1)} mm; lichte vervorming mogelijk. Controleer op het eerste stuk, of verplaats ${fmt(x.req-x.dt,1)} mm.${slotTxt(x)}`));
   if(rows.length&&!bad.length&&!warn.length)addAdv('ok',`Gaten bij zetten: afstanden voldoen (kleinste marge ${fmt(Math.min(...rows.map(x=>x.dt-x.req)),1)} mm boven het minimum).`);
   if(rows.some(x=>x.lvl!=='ok')&&r>0)addAdv('info',`Gaten dicht bij een zet: een grotere binnenradius (nu ${fmt(r)} mm) vergroot de vereiste afstand met dezelfde waarde; een kleinere radius verkleint die maar vergroot het breukrisico.`);
 }
@@ -1080,10 +1084,10 @@ function holeSvg(x,HV){
   const x2=-(req+d/2);
   o+=frame(1,'Verplaatsen','rand ≥ min. afstand','Beste')+shape(x2,1,1,'fill="rgba(18,122,62,.25)" stroke="#127a3e" stroke-width="1.4"')+dim(x2+d/2,0,`≥ ${fmt(req,1)}`,'#127a3e')+`<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#127a3e">verplaats ${fmt(Math.max(0,req-dt),1)} mm van de zet af</text></g>`;
   // 3 ontlastingsgleuf
-  const gw=Math.max(t,1.5),gx0=-(gw+0.3*t),gl=dl+2*t;
-  o+=frame(2,'Ontlastingsgleuf','gleuf vangt de rek op')+shape(xh,1,1,'fill="none" stroke="#a15c07" stroke-width="1.4"')+
-     `<rect x="${X(gx0)}" y="${Y(gl/2)}" width="${R(gw)}" height="${R(gl)}" rx="${R(gw/2)}" fill="#fff" stroke="#a15c07" stroke-width="1.4"/>`+
-     `<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#a15c07">gleuf ≥ ${fmt(gw,1)} × ${fmt(gl,1)} mm</text></g>`;
+  const sl3=x.slot;
+  o+=frame(2,'Ontlastingsgleuf',sl3.fits?`${fmt(sl3.w,1)} × ${fmt(sl3.L,1)} mm tussen gat en zet`:'past niet: te weinig ruimte')+shape(xh,1,1,'fill="none" stroke="#a15c07" stroke-width="1.4"');
+  if(dt>=0)o+=`<rect x="${X(sl3.xc-sl3.w/2)}" y="${Y(sl3.L/2)}" width="${R(sl3.w)}" height="${R(sl3.L)}" rx="${R(sl3.w/2)}" fill="${sl3.fits?'#fff':'rgba(180,40,40,.15)'}" stroke="${sl3.fits?'#a15c07':'#b42318'}" stroke-width="1.4"/>`;
+  o+=(sl3.fits?`<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#a15c07">vrij ${fmt(sl3.gap,1)} mm aan beide zijden</text>`:`<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#b42318">verplaats het gat of zet ná het zetten</text>`)+'</g>';
   // 4 voorgecompenseerd
   const ok4=dlt<=.2;
   o+=frame(3,'Voorgecompenseerd',ok4?`gat ${ln} korter in rekrichting`:'alleen bij kleine vervorming (≤ 20%)')+shape(xh,1,1,'fill="none" stroke="#667085" stroke-dasharray="3 2"')+
@@ -1104,7 +1108,8 @@ function renderHoleVis(){
   sel.innerHTML=list.map(x=>`<option value="${x.i}">Gat ${x.i+1}: Z${x.k+1}, Ø${fmt(x.h.d,1)}</option>`).join('');
   sel.value=list.some(x=>String(x.i)===cur)?cur:String(list.reduce((a,b)=>(b.dt-b.req<a.dt-a.req?b:a)).i);
   const x=HV.rows.find(r=>String(r.i)===sel.value);if(!x)return;
-  $('hvinfo').innerHTML=`Rand → buigbegin ${fmt(x.dt,1)} mm, minimaal ${fmt(x.req,1)} mm. Geschatte vervorming ≈ ${fmt(x.delta*100,0)}% van de gatafmeting${x.dt<0?' (gat ligt in de buigzone)':''}.`;
+  const sg=x.dt<0?'Gat ligt in de buigzone: een ontlastingsgleuf helpt niet, verplaats het gat of maak het ná het zetten.':x.slot.fits?`<b>Ontlastingsgleuf-suggestie:</b> ${fmt(x.slot.w,1)} × ${fmt(x.slot.L,1)} mm (breedte ≥ max(t; 1,5 mm), lengte = gat + 2·max(t; 2 mm)), parallel aan de zetlijn, gecentreerd op het gat, midden ${fmt(-x.slot.xc,1)} mm vóór het buigbegin; ${fmt(x.slot.gap,1)} mm vrij aan beide zijden (min. ${fmt(x.slot.mg,1)} mm). Uiteinden volledig rond (r = breedte/2).`:`<b>Ontlastingsgleuf past niet:</b> er is ${fmt(x.dt,1)} mm tussen gat en buigbegin, nodig ≥ ${fmt(x.slot.w+2*x.slot.mg,1)} mm. Verplaats het gat of maak het ná het zetten.`;
+  $('hvinfo').innerHTML=`${sg}<br>Rand → buigbegin ${fmt(x.dt,1)} mm, minimaal ${fmt(x.req,1)} mm. Geschatte vervorming ≈ ${fmt(x.delta*100,0)}% van de gatafmeting${x.dt<0?' (gat ligt in de buigzone)':''}.`;
   $('hvsvg').innerHTML='<div style="overflow:auto">'+holeSvg(x,HV)+'</div>';
 }
 (function(){$('hvsel').addEventListener('change',renderHoleVis);$('simalways').addEventListener('change',renderHoleVis)})();
