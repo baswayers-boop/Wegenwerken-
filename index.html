@@ -77,6 +77,8 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <div id="smsg" class="note"></div>
     <svg id="ssvg" viewBox="0 0 400 220" style="height:200px;display:none"></svg>
     <div class="row"><button id="sapply" style="display:none">Overnemen in profiel</button></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="master" checked style="width:auto"> <span><b>3D-model is master</b>: na import zijn benen, hoeken, dikte en radius vergrendeld. De tool past het ontwerp niet aan maar adviseert (gereedschap, volgorde, toleranties). Uitvinken om handmatig te wijzigen.</span></label>
+    <div id="mstat" class="note" style="margin-top:4px"></div>
     <div class="note">Voor plooiprofielen met constante doorsnede (L-, U-, Z-, hoedprofiel): de tool snijdt het model loodrecht op de lengteas en leest dikte, beenlengtes (uitwendig, profiellijn), zethoeken en binnenradius uit de doorsnede. Gaten, uitsparingen en afgeschuinde uiteinden worden niet herkend; controleer het resultaat en pas aan. STEP wordt via een CAD-kernel (occt-import-js) uit de browser geladen en heeft internet nodig; STL/OBJ werken offline.</div>
   </div>
 
@@ -668,6 +670,9 @@ function genAdvice(o){
   if(air){const dF=1.42*m.Rm*t*t/V;addAdvC('tool','info',`Zetkracht per zet ≈ ${fmt(dF,0)} kN/m (90°, V = ${V} mm). Machinehoek met springback: zie zettabel (${fmt(m.sb,1)}° bij 90°, corrigeer na eerste stuk).`)}
   if($('src').value==='din'){addAdvC('norm','info','DIN 6935 geselecteerd: hoektoleranties volgens tabel 4 (kortste been). DIN 6935 geeft geen lengtetoleranties; die volgen ISO 2768-1. Geldt voor r : s ≤ 4.');
     if(r/t>4)addAdvC('norm','warn',`r : s = ${fmt(r/t,1)} is groter dan 4: DIN 6935 tabel 4 geldt dan niet; door terugvering is een grotere hoekafwijking te verwachten.`)}
+  if(BASE&&$('master').checked&&!isNaN(BASE.r)){const vt=BASE.r/(m.vp/100),Vn=VS.reduce((x,y)=>Math.abs(y-vt)<Math.abs(x-vt)?y:x),rV=m.vp/100*Vn;
+    if(Math.abs(rV-BASE.r)>0.1*BASE.r)addAdvC('tool','warn',`3D-model (master) heeft binnenradius r = ${fmt(BASE.r)} mm. Bij luchtbuigen geeft V = ${Vn} mm een radius van ≈ ${fmt(rV)} mm (${m.vp}% van V): wijkt ${fmt(Math.abs(rV-BASE.r)/BASE.r*100,0)}% af. Gebruik gereedschap met vaste radius R${fmt(BASE.r)} (bodembuigen/radiusmes) of pas de radius in het 3D-model aan.`);
+    else addAdvC('tool','info',`3D-model (master): r = ${fmt(BASE.r)} mm is haalbaar met luchtbuigen op V = ${Vn} mm (r ≈ ${fmt(rV)} mm).`)}
   const sm=/S\s?(235|275|355)/.exec(m.n);
   if(sm){const g=+sm[1],trans=num($('rg').value)<=1;
     bends.forEach((bd,i)=>{const rm=dinRmin(g,t,bd.a,trans);if(rm==null)return;
@@ -694,6 +699,7 @@ function flat(L,A,t,r,K){
 
 function calc(){
   applyMat();
+  applyLock();
   ADV=[];
   intentInfo();
   if(INTENT[$('intent').value]&&INTENT[$('intent').value].note)addAdvC('norm','info','<b>'+INTENT[$('intent').value].n+':</b> '+INTENT[$('intent').value].note);
@@ -764,6 +770,7 @@ function calc(){
   render3d();
   renderDwg();
   draw(L,A,t,a,b);
+  applyLock();
 }
 function calcCal(){
   const t=num($('t').value),r=num($('r').value),th=num($('ca').value),A=num($('cA').value),B=num($('cB').value),Lf=num($('cL').value);
@@ -1003,6 +1010,13 @@ function buildDrawing(){
   return o+'</svg>';
 }
 let BASE=null;
+function applyLock(){
+  const on=!!BASE&&$('master').checked,hasR=BASE&&!isNaN(BASE.r);
+  document.querySelectorAll('[data-k=L],[data-k=a],[data-k=dir],#addLeg,[data-del]').forEach(e=>e.disabled=on);
+  $('t').disabled=on;if(on&&hasR){$('rsrc').value='man';}
+  $('r').disabled=on&&hasR;$('rsrc').disabled=on&&hasR;
+  $('mstat').innerHTML=!BASE?'Nog geen 3D-model geïmporteerd: het ontwerp wordt handmatig ingevoerd.':on?`🔒 Ontwerp komt uit <b>${esc(BASE.name)}</b> (master). Aanpassen kan alleen in het 3D-model; importeer het opnieuw.`:`🔓 Ontwerp ontgrendeld: wijzigingen ten opzichte van <b>${esc(BASE.name)}</b> staan in de kaart "Wijzigingen t.o.v. import".`;
+}
 function chgList(){
   if(!BASE)return null;const g=profileGeom(),c=[];const eps=.015,ea=.05;
   if(g.L.length!==BASE.L.length)return{struct:true,c:[{n:'Aantal benen',o:BASE.L.length,v:g.L.length,u:''}]};
@@ -1412,6 +1426,7 @@ $('dwg').addEventListener('click',e=>{const n=e.target.closest('[data-leg],[data
   if(n.dataset.leg!==undefined){const l=legs[+n.dataset.leg];l.key=!l.key}else{const b=bends[+n.dataset.bend];b.key=!b.key}
   renderInputs();calc()});
 $('dgen').addEventListener('change',calc);
+$('master').addEventListener('change',calc);
 $('dref').addEventListener('change',calc);
 $('dmode').addEventListener('change',()=>{const m=legL();DMODE=$('dmode').value;const old=legs;setLegsFromMold(m);legs.forEach((l,i)=>{l.tol=old[i].tol;if(old[i].key)l.key=true});renderInputs();calc()});
 $('addLeg').onclick=()=>{legs.push({L:20,tol:.2});bends.push({a:90,dir:1,tol:.5});renderInputs();renderHoles();calc()};
