@@ -95,7 +95,7 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
       <label>Toleranties-klasse ISO 2768-1
         <select id="cls"><option value="f">f – fijn</option><option value="m" selected>m – middel</option><option value="c">c – grof</option><option value="v">v – zeer grof</option></select></label>
       <label>Tolerantiebron
-        <select id="src"><option value="iso">ISO 2768-1 (automatisch)</option><option value="din">DIN 6935 (waarden handmatig)</option><option value="man">Eigen toleranties (handmatig)</option></select></label>
+        <select id="src"><option value="iso">ISO 2768-1 (automatisch)</option><option value="din">DIN 6935 (hoeken) + ISO 2768-1 (lengtes)</option><option value="man">Eigen toleranties (handmatig)</option></select></label>
     </div>
     <div id="matinfo" class="note"></div>
     <div id="matwarn"></div>
@@ -279,7 +279,7 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <table>
      <tr><td><b>ISO 2768-1</b></td><td>Algemene toleranties lineaire en hoekmaten (klassen f/m/c/v) – hieronder toegepast</td></tr>
      <tr><td><b>ISO 2768-2</b></td><td>Algemene toleranties vorm en plaats (K/H/L)</td></tr>
-     <tr><td><b>DIN 6935</b></td><td>Koud buigen van plaatstaal: buigradii, afwikkeling en hoektoleranties. Waarden niet overgenomen: eigen exemplaar van de norm gebruiken en tolerantie handmatig invoeren</td></tr>
+     <tr><td><b>DIN 6935</b></td><td>Koud buigen van plaatstaal: buigradii, afwikkeling en hoektoleranties. Overgenomen uit het eigen exemplaar (DIN 6935:2011-10): tabel 4 hoektoleranties, tabel 1 min. radius (S235/S275/S355) en de formules voor υ en k. Lengtematen: DIN 6935 geeft er geen, daarvoor ISO 2768-1</td></tr>
      <tr><td><b>EN 10131 / EN 10051 / EN 485-4 / EN 10088-2</b></td><td>Diktetoleranties koudgewalst staal / warmgewalst staal / aluminium / roestvaststaal</td></tr>
     </table>
   </div>
@@ -307,6 +307,21 @@ const num=s=>{const v=parseFloat(String(s).replace(',','.'));return isFinite(v)?
 const fmt=(v,d=2)=>(+v).toLocaleString('nl-NL',{minimumFractionDigits:d,maximumFractionDigits:d});
 const rad=d=>d*Math.PI/180;
 
+/* DIN 6935:2011-10 (Engelse vertaling, eigen exemplaar): tabel 1 min. radius, tabel 4 hoektolerantie, formules 1-3 */
+const DIN_ANG=[[30,2],[50,1.75],[80,1.5],[120,1.25],[Infinity,1]];
+const dinAng=L=>{for(const r of DIN_ANG)if(L<=r[0])return r[1]};
+const DIN_RS=[1,1.2,1.6,2,2.5,3,4,5,6,8,10,12,16,20,25,28,32,36,40,45,50,63,80,100];
+const DIN_TU=[1,1.5,2.5,3,4,5,6,7,8,10,12,14,16,18,20];
+const DIN_RMIN={235:{T:[1,1.6,2.5,3,5,6,8,10,12,16,20,25,28,36,40],P:[1,1.6,2.5,3,6,8,10,12,16,20,25,28,32,40,45]},
+ 275:{T:[1.2,2,3,4,5,8,10,12,16,20,25,28,32,40,45],P:[1.2,2,3,4,6,10,12,16,20,25,32,36,40,45,50]},
+ 355:{T:[1.6,2.5,4,5,6,8,10,12,16,20,25,32,36,45,50],P:[1.6,2.5,4,5,8,10,12,16,20,25,32,36,40,50,63]}};
+const DIN_RDEV={235:[.5,1,1.5],275:[.8,1.5,2],355:[1,2,3]};
+function dinRmin(g,t,alpha,trans){const row=DIN_RMIN[g][trans?'T':'P'],i=DIN_TU.findIndex(u=>t<=u+1e-9);if(i<0)return null;
+  let r=row[i];if(alpha>120){const k=DIN_RS.findIndex(x=>x>r+1e-9);if(k>=0)r=DIN_RS[k]}return r}
+const dinRdev=(g,t)=>DIN_RDEV[g][t<=3?0:t<=8?1:2];
+function dinK(r,s){return r/s>5?1:0.65+0.5*Math.log10(r/s)} // k = 2K
+function dinV(theta,r,s){const beta=180-theta;if(beta>=165)return 0;const k=dinK(r,s),a=Math.PI*theta/180*(r+s*k/2);
+  return beta>=90?a-2*(r+s)*Math.tan(rad(theta)/2):a-2*(r+s)}
 function linTol(L,c){for(const r of LIN)if(L<=r[0])return r[CI[c]]??r[CI.m]; return LIN.at(-1)[CI[c]]}
 function angTol(L,c){for(const r of ANG)if(L<=r[0])return r[CI[c]]}
 const dms=d=>{const m=Math.round(d*60);return '±'+Math.floor(m/60)+'°'+(m%60?String(m%60).padStart(2,'0')+"'":'')};
@@ -540,8 +555,8 @@ function advise(L,A,t,r,K,V,dt,btol,srcs){
 const curNm=()=>{const v=$('ndt').value;return v==='auto'?curMat().nm:v};
 function normTxt(){
   const src=$('src').value,cls=$('cls').value,n2=$('n2').value,n9=$('n9').value,n13=$('n13').value;
-  const gen=src==='iso'?`ISO 2768-${cls}${n2}`:src==='din'?'DIN 6935 (waarden volgens tabel)':'volgens aangegeven waarden';
-  const lines=[`Algemene toleranties: ${src==='iso'?`ISO 2768-1 klasse ${cls}${n2?` en ISO 2768-2 klasse ${n2}`:''}`:gen}`];
+  const gen=src==='iso'?`ISO 2768-${cls}${n2}`:src==='din'?`DIN 6935 (hoeken), ISO 2768-${cls} (lengtematen)`:'volgens aangegeven waarden';
+  const lines=[`Algemene toleranties: ${src==='iso'?`ISO 2768-1 klasse ${cls}${n2?` en ISO 2768-2 klasse ${n2}`:''}`:src==='din'?`hoeken DIN 6935 tabel 4, lengtematen ISO 2768-1 klasse ${cls}`:gen}`];
   if(n9)lines.push(`Snijkwaliteit: ISO 9013, ${n9}`);
   if(n13)lines.push(`Randtoestand: ISO 13715, ${n13}`);
   return{gen,lines};
@@ -651,7 +666,15 @@ function genAdvice(o){
   if(short.length){const vmax=VS.filter(v=>0.7*v<=Math.min(...short.map(x=>x.l))).pop();
     addAdvC('tool','bad',`Been ${short.map(x=>'L'+(x.i+1)+' ('+fmt(x.l,1)+' mm)').join(', ')} korter dan 0,7·V = ${fmt(.7*V,1)} mm: valt in de matrijs of wordt niet vlak ondersteund. ${vmax?`Kies V ≤ ${vmax} mm (let op: kleinere r, zie breukrisico) of verleng het been.`:'Verleng het been of gebruik speciaal gereedschap.'}`)}
   if(air){const dF=1.42*m.Rm*t*t/V;addAdvC('tool','info',`Zetkracht per zet ≈ ${fmt(dF,0)} kN/m (90°, V = ${V} mm). Machinehoek met springback: zie zettabel (${fmt(m.sb,1)}° bij 90°, corrigeer na eerste stuk).`)}
-  if($('src').value==='din')addAdvC('norm','info','DIN 6935 geselecteerd: de tool bevat de normwaarden niet. Vul de tolerantie per zet en been zelf in uit je exemplaar van de norm.');
+  if($('src').value==='din'){addAdvC('norm','info','DIN 6935 geselecteerd: hoektoleranties volgens tabel 4 (kortste been). DIN 6935 geeft geen lengtetoleranties; die volgen ISO 2768-1. Geldt voor r : s ≤ 4.');
+    if(r/t>4)addAdvC('norm','warn',`r : s = ${fmt(r/t,1)} is groter dan 4: DIN 6935 tabel 4 geldt dan niet; door terugvering is een grotere hoekafwijking te verwachten.`)}
+  const sm=/S\s?(235|275|355)/.exec(m.n);
+  if(sm){const g=+sm[1],trans=num($('rg').value)<=1;
+    bends.forEach((bd,i)=>{const rm=dinRmin(g,t,bd.a,trans);if(rm==null)return;
+      if(r<rm-1e-9)addAdvC('mat','bad',`Z${i+1}: binnenradius ${fmt(r)} mm is kleiner dan de minimale radius uit DIN 6935 tabel 1 (S${g}, t = ${fmt(t,1)} mm, ${trans?'dwars op':'parallel aan'} walsrichting${bd.a>120?', hoek > 120°':''}): ${fmt(rm,1)} mm. Verwacht uitval tot +${fmt(dinRdev(g,t),1)} mm (tabel 2).`);
+      else if(i===0)addAdvC('mat','info',`DIN 6935 tabel 1: minimale radius S${g}, t = ${fmt(t,1)} mm, ${trans?'dwars':'parallel'}: ${fmt(rm,1)} mm${bends.some(x=>x.a>120)?' (bij hoek > 120° één maat hoger)':''}. Gekozen ${fmt(r)} mm voldoet.`)});
+    const shortD=L.map((l,i)=>({l,i})).filter(x=>x.l<4*r);
+    if(shortD.length)addAdvC('tool','warn',`DIN 6935 §5: beenlengte ≈ 4·r = ${fmt(4*r,1)} mm minimaal; korter: ${shortD.map(x=>'L'+(x.i+1)+' ('+fmt(x.l,1)+' mm)').join(', ')}.`)}
   if(bends.some(x=>x.a<30))addAdvC('proc','info','Zetten < 30° hebben weinig invloed op de maat maar een groot aandeel in hoek-spreiding door springback: meet na eerste stuk.');
 }
 
@@ -676,10 +699,10 @@ function calc(){
   if(INTENT[$('intent').value]&&INTENT[$('intent').value].note)addAdvC('norm','info','<b>'+INTENT[$('intent').value].n+':</b> '+INTENT[$('intent').value].note);
   $('ninfo').innerHTML=normTxt().lines.map(x=>'• '+x).join('<br>')+`<br>• Dikte-norm: ${curNm()}${$('ndt').value==='auto'?' (uit materiaal)':' (alleen label; % uit database)'}`;
   const t=num($('t').value),dt=num($('dt').value),r=num($('r').value),K=num($('k').value);
-  const cls=$('cls').value,auto=$('src').value==='iso';
+  const cls=$('cls').value,SRC=$('src').value,auto=SRC!=='man';
   const L=legL(), A=bends.map(b=>b.a*b.dir);
   const ltol=legs.map((l,i)=>auto?linTol(l.L,cls):l.tol);
-  const btol=bends.map((b,i)=>auto?angTol(Math.min(legs[i].L,legs[i+1].L),cls):b.tol);
+  const btol=bends.map((b,i)=>SRC==='din'?dinAng(Math.min(legs[i].L,legs[i+1].L)):auto?angTol(Math.min(legs[i].L,legs[i+1].L),cls):b.tol);
   document.querySelectorAll('.manonly').forEach(e=>e.disabled=auto);
   if(auto){legs.forEach((l,i)=>l.tol=ltol[i]);bends.forEach((b,i)=>b.tol=btol[i]);
     document.querySelectorAll('[data-k=ltol]').forEach(e=>e.value=fmt(ltol[+e.dataset.i],2));
@@ -727,9 +750,9 @@ function calc(){
   $('prog').innerHTML='<tr><th>Tot punt</th><th class="n">Zetten</th><th class="n">Maat</th><th class="n">± benen</th><th class="n">± hoeken</th><th class="n">± dikte</th><th class="n">± worst case</th><th class="n">± RSS</th><th class="n">Afwikkeling</th><th class="n">± afw. WC</th><th style="width:14%"></th></tr>'+
    rows.map(x=>`<tr${x.j===b?' style="background:#f0f6ff"':''}><td>P${x.j}</td><td class="n">${x.j-a-1}</td><td class="n">${fmt(Math.abs(x.m0))}</td><td class="n">${fmt(x.M.been,3)}</td><td class="n">${fmt(x.M.hoek,3)}</td><td class="n">${fmt(x.M.dikte,3)}</td><td class="n"><b>${fmt(x.M.wc,3)}</b></td><td class="n">${fmt(x.M.rss,3)}</td><td class="n">${fmt(x.f0)}</td><td class="n">${fmt(x.F.wc,3)}</td><td><div class="bar" style="width:${x.M.wc/mxp*100}%"></div></td></tr>`).join('');
   const m=curMat(),V=CUR.V;
-  $('btab').innerHTML='<tr><th>Zet</th><th class="n">Hoek</th><th class="n">Machinehoek</th><th class="n">Afstrek (OSSB)</th><th class="n">Buigcorrectie BD</th><th class="n">Kortste been</th></tr>'+
+  $('btab').innerHTML='<tr><th>Zet</th><th class="n">Hoek</th><th class="n">Machinehoek</th><th class="n">Afstrek (OSSB)</th><th class="n">Buigcorrectie BD</th><th class="n" title="DIN 6935 formule (1): υ = −BD bij dezelfde maatdefinitie">DIN 6935 −υ</th><th class="n">Kortste been</th></tr>'+
    bends.map((bd,i)=>{const th=bd.a,ba=rad(th)*(r+K*t),oss=Math.tan(rad(th)/2)*(r+(bd.dir>0?t:0)),short=Math.min(L[i],L[i+1]),bad=short<0.7*V;
-    return `<tr><td>Z${i+1}</td><td class="n">${fmt(th,1)}°</td><td class="n">${fmt(th+m.sb*(th/90),1)}°</td><td class="n">${fmt(oss)}</td><td class="n">${fmt(2*oss-ba)}</td><td class="n" style="${bad?'color:var(--bad);font-weight:600':''}">${fmt(short,1)}${bad?' ⚠':''}</td></tr>`}).join('');
+    return `<tr><td>Z${i+1}</td><td class="n">${fmt(th,1)}°</td><td class="n">${fmt(th+m.sb*(th/90),1)}°</td><td class="n">${fmt(oss)}</td><td class="n">${fmt(2*oss-ba)}</td><td class="n">${bd.dir>0&&th<=90?fmt(-dinV(th,r,t)):'–'}</td><td class="n" style="${bad?'color:var(--bad);font-weight:600':''}">${fmt(short,1)}${bad?' ⚠':''}</td></tr>`}).join('');
   $('bnote').textContent=`Machinehoek = buighoek + springback (${fmt(m.sb,1)}° bij 90°, evenredig geschaald; richtwaarde, corrigeer na eerste stuk). ⚠ = been korter dan 0,7·V (${fmt(0.7*V,1)} mm): valt in de matrijs of is niet zetbaar. Binnenradius = ${fmt(r)} mm, V = ${V} mm.`;
   advise(L,A,t,num($('r').value),num($('k').value),V,dt,btol,src);
   LAST={L,A,t,r,K,src,dt,a,b,face,m0,meas,M,F,ltol,btol,req};
