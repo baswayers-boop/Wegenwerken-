@@ -159,6 +159,14 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <div class="row noprint"><button onclick="window.print()">Afdrukken</button></div>
   </div>
 
+  <div class="card" id="hvcard" style="display:none">
+    <h2>Gatvervorming – oplossingen</h2>
+    <div class="row noprint" style="margin:0 0 6px"><label style="display:flex;gap:6px;align-items:center">Gat<select id="hvsel" style="width:auto"></select></label></div>
+    <div id="hvinfo" class="note" style="margin:0 0 6px"></div>
+    <div id="hvsvg"></div>
+    <div class="note">Bovenaanzicht van het vlakke plaatdeel (bij de zet). Gearceerd = buigzone (booglengte), streeplijn = begin van de buigradius. Vervorming is een schatting: het gat rekt in de richting loodrecht op de zetlijn, en neemt af met de afstand tot de buigzone. Bevestig op het eerste stuk.</div>
+  </div>
+
   <div class="card" id="simcard" style="display:none">
     <h2>Buigsimulatie – doorsnede</h2>
     <div id="simwhy" class="note" style="margin:0 0 6px"></div>
@@ -576,7 +584,7 @@ function calc(){
   LAST={L,A,t,r,K,src,dt,a,b,face,m0,meas,M,F,ltol,btol,req};
   const air=$('rsrc').value==='air';
   riskCheck(t,r,K,m,V,air);
-  holeCheck(t,r);
+  holeCheck(t,r,K);
   genAdvice({t,r,K,V,m,src,M,F,L,A,req,a,b,air});
   renderAdv();
   render3d();
@@ -955,17 +963,20 @@ function renderHoles(){
    <td><input data-h="c" data-i="${i}" value="${h.c}"></td>
    <td class="hres" data-i="${i}"></td><td><button class="x" data-hdel="${i}">×</button></td></tr>`).join('');
 }
-function holeCheck(t,r){
+let HV=null;
+function holeCheck(t,r,K){
   const rows=[];
   holes.forEach((h,i)=>{
     const k=Math.min(h.z,bends.length-1);if(k<0)return;
     const a=bends[k].a,dir=bends[k].dir,oss=Math.tan(rad(a)/2)*(r+(dir>0?t:0));
     const edge=h.c-h.d/2,dt=edge-oss,big=h.type==='s'||h.d>25,req=(big?4:2.5)*t+r;
     const lvl=dt<0?'bad':dt>=req?'ok':dt>=0.6*req?'warn':'bad';
-    rows.push({i,k,dt,req,lvl,h,big});
+    const eps=t*(1-K)/(r+K*t),delta=dt>=req?0:Math.min(.6,eps*.5*(dt<0?1.5:Math.pow(Math.max(0,1-dt/req),1.5)));
+    rows.push({i,k,dt,req,lvl,h,big,delta,ba:rad(a)*(r+K*t)});
     const cell=document.querySelector(`.hres[data-i="${i}"]`);
     if(cell)cell.innerHTML=`<b style="color:var(--${lvl==='ok'?'ok':lvl==='warn'?'warn':'bad'})">${fmt(dt,1)} mm</b> (min. ${fmt(req,1)})`;
   });
+  HV={rows,t,r,K};renderHoleVis();
   const bad=rows.filter(x=>x.lvl==='bad'),warn=rows.filter(x=>x.lvl==='warn');
   const desc=x=>`${x.h.type==='s'?'sleuf':'gat'} ${fmt(x.h.d,1)} bij Z${x.k+1}`;
   const mv=x=>{const need=x.req-x.dt;return `verplaats ≥ ${fmt(need,1)} mm van de zet af (hart ≥ ${fmt(x.h.c+need,1)} mm)`};
@@ -1044,6 +1055,59 @@ function drawSim(time){
   $('simang').addEventListener('input',()=>{SIMPAUSE=true;$('simplay').textContent='Afspelen'});
   $('simalways').addEventListener('change',updateSim);
 })();
+
+
+function holeSvg(x,HV){
+  const {t}=HV,d=x.h.d,sl=x.h.type==='s',dl=sl?2.4*d:d,PW=178,PH=168,req=x.req,dt=x.dt,ba=x.ba,dl2=dl/2;
+  const xmin=-(Math.max(req,dt,0)+d+3),xmax=ba+d*.6,yh=Math.max(1.7*dl2,d*1.4);
+  const sc=Math.min((PW-14)/(xmax-xmin),(PH-62)/(2*yh)),ox=7-xmin*sc,oy=44+yh*sc;
+  const X=v=>(ox+v*sc).toFixed(1),Y=v=>(oy-v*sc).toFixed(1),R=v=>(v*sc).toFixed(1);
+  const xh=-(dt+d/2),dlt=x.delta;
+  const shape=(cx,rxm,rym,st)=>sl?`<rect x="${X(cx-d/2*rxm)}" y="${Y(dl2*rym)}" width="${R(d*rxm)}" height="${R(dl*rym)}" rx="${R(d/2*Math.min(rxm,rym))}" ${st}/>`:`<ellipse cx="${X(cx)}" cy="${Y(0)}" rx="${R(d/2*rxm)}" ry="${R(d/2*rym)}" ${st}/>`;
+  const base=`<defs><pattern id="hv" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#9aa4b2" stroke-width="1"/></pattern></defs>`;
+  const frame=(i,title,sub,badge)=>`<g transform="translate(${i*PW},0)"><rect x="1" y="1" width="${PW-2}" height="${PH-2}" rx="6" fill="#fff" stroke="#d9dee6"/>
+    <text x="8" y="16" font-size="12" font-weight="700" fill="#1c2430">${title}</text><text x="8" y="29" font-size="10" fill="#667085">${sub}</text>${badge?`<rect x="${PW-66}" y="6" width="58" height="14" rx="7" fill="#e6f4ea"/><text x="${PW-37}" y="16" text-anchor="middle" font-size="9.5" font-weight="700" fill="#127a3e">${badge}</text>`:''}
+    <rect x="${X(xmin)}" y="${Y(yh)}" width="${R(xmax-xmin)}" height="${R(2*yh)}" fill="#f1f4f8" stroke="#9aa4b2"/>
+    <rect x="${X(0)}" y="${Y(yh)}" width="${R(ba)}" height="${R(2*yh)}" fill="url(#hv)"/>
+    <line x1="${X(0)}" y1="${Y(yh)}" x2="${X(0)}" y2="${Y(-yh)}" stroke="#1c2430" stroke-dasharray="3 2"/>`;
+  const dim=(xa,xb,lab,col)=>`<line x1="${X(xa)}" y1="${Y(-yh*0.78)}" x2="${X(xb)}" y2="${Y(-yh*0.78)}" stroke="${col}" stroke-width="1.2"/><line x1="${X(xa)}" y1="${(oy+yh*.78*sc-3).toFixed(1)}" x2="${X(xa)}" y2="${(oy+yh*.78*sc+3).toFixed(1)}" stroke="${col}"/><line x1="${X(xb)}" y1="${(oy+yh*.78*sc-3).toFixed(1)}" x2="${X(xb)}" y2="${(oy+yh*.78*sc+3).toFixed(1)}" stroke="${col}"/><text x="${X((xa+xb)/2)}" y="${(oy+yh*.78*sc-4).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${col}" font-weight="700">${lab}</text>`;
+  const ln=fmt(dlt*100,0)+'%';
+  let o=`<svg viewBox="0 0 ${PW*5} ${PH}" style="width:100%;height:auto;min-width:760px">`+base;
+  // 1 huidig
+  o+=frame(0,'Huidig',dlt>0?`gat rekt ≈ ${ln} langer`:'geen merkbare vervorming')+shape(xh,1,1,'fill="none" stroke="#667085" stroke-dasharray="3 2"')+
+     shape(xh+dlt*d/4,1+dlt,1-.35*dlt,'fill="rgba(180,40,40,.35)" stroke="#b42318" stroke-width="1.4"')+dim(xh+d/2,0,`${fmt(dt,1)} / min ${fmt(req,1)}`,'#b42318')+'</g>';
+  // 2 verplaatsen
+  const x2=-(req+d/2);
+  o+=frame(1,'Verplaatsen','rand ≥ min. afstand','Beste')+shape(x2,1,1,'fill="rgba(18,122,62,.25)" stroke="#127a3e" stroke-width="1.4"')+dim(x2+d/2,0,`≥ ${fmt(req,1)}`,'#127a3e')+`<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#127a3e">verplaats ${fmt(Math.max(0,req-dt),1)} mm van de zet af</text></g>`;
+  // 3 ontlastingsgleuf
+  const gw=Math.max(t,1.5),gx0=-(gw+0.3*t),gl=dl+2*t;
+  o+=frame(2,'Ontlastingsgleuf','gleuf vangt de rek op')+shape(xh,1,1,'fill="none" stroke="#a15c07" stroke-width="1.4"')+
+     `<rect x="${X(gx0)}" y="${Y(gl/2)}" width="${R(gw)}" height="${R(gl)}" rx="${R(gw/2)}" fill="#fff" stroke="#a15c07" stroke-width="1.4"/>`+
+     `<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#a15c07">gleuf ≥ ${fmt(gw,1)} × ${fmt(gl,1)} mm</text></g>`;
+  // 4 voorgecompenseerd
+  const ok4=dlt<=.2;
+  o+=frame(3,'Voorgecompenseerd',ok4?`gat ${ln} korter in rekrichting`:'alleen bij kleine vervorming (≤ 20%)')+shape(xh,1,1,'fill="none" stroke="#667085" stroke-dasharray="3 2"')+
+     shape(xh,1/(1+dlt),1/(1-.35*dlt),`fill="rgba(11,107,203,.2)" stroke="${ok4?'#0b6bcb':'#b42318'}" stroke-width="1.4"`)+
+     `<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="${ok4?'#0b6bcb':'#b42318'}">${ok4?'wordt na zetten rond (proef!)':'niet aan te raden'}</text></g>`;
+  // 5 na zetten
+  o+=frame(4,'Ná het zetten','laser / boren na het zetten','Beste')+shape(xh,1,1,'fill="rgba(18,122,62,.25)" stroke="#127a3e" stroke-width="1.4"')+
+     `<text x="${PW/2}" y="${PH-8}" text-anchor="middle" font-size="10" fill="#127a3e">geen vervorming; positie vrij</text></g>`;
+  return o+'</svg>';
+}
+function renderHoleVis(){
+  const card=$('hvcard');
+  if(!HV||!HV.rows.length){card.style.display='none';return}
+  const prob=HV.rows.filter(x=>x.lvl!=='ok');
+  if(!prob.length&&!$('simalways').checked){card.style.display='none';return}
+  card.style.display='block';
+  const list=prob.length?prob:HV.rows,sel=$('hvsel'),cur=sel.value;
+  sel.innerHTML=list.map(x=>`<option value="${x.i}">Gat ${x.i+1}: Z${x.k+1}, Ø${fmt(x.h.d,1)}</option>`).join('');
+  sel.value=list.some(x=>String(x.i)===cur)?cur:String(list.reduce((a,b)=>(b.dt-b.req<a.dt-a.req?b:a)).i);
+  const x=HV.rows.find(r=>String(r.i)===sel.value);if(!x)return;
+  $('hvinfo').innerHTML=`Rand → buigbegin ${fmt(x.dt,1)} mm, minimaal ${fmt(x.req,1)} mm. Geschatte vervorming ≈ ${fmt(x.delta*100,0)}% van de gatafmeting${x.dt<0?' (gat ligt in de buigzone)':''}.`;
+  $('hvsvg').innerHTML='<div style="overflow:auto">'+holeSvg(x,HV)+'</div>';
+}
+(function(){$('hvsel').addEventListener('change',renderHoleVis);$('simalways').addEventListener('change',renderHoleVis)})();
 
 document.addEventListener('input',e=>{
   const d=e.target.dataset;
