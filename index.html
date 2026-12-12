@@ -457,7 +457,7 @@ function advise(L,A,t,r,K,V,dt,btol,srcs){
   for(const k of order){const pr=planSeq(L,A,t,PUN[k].a,V,ctx);tried.push([k,pr]);if(!pr.err){used=k;res=pr;break}}
   const sel=$('punch').value;let relaxed=false;
   if(!res){for(const k of order){const pr=planSeq(L,A,t,PUN[k].a,V,ctx,true);if(!pr.err){used=k;res=pr;relaxed=true;break}}}
-  if(!res){addAdv('bad','Geen haalbare plooivolgorde gevonden (botsing met plooimes/tafel of zelfdoorsnijding).');$('adv').innerHTML='';$('advsum').innerHTML=`<div class="verdict v-bad">${tried[0][1].err} Ook niet met smaller plooimes (60° / gooseneck). Kies een ander profiel of opdeling (bv. zetten in 2 delen, speciaal gereedschap).</div>`;return}
+  if(!res){addAdvC('volg','bad','Geen haalbare plooivolgorde gevonden (botsing met plooimes/tafel of zelfdoorsnijding).');$('adv').innerHTML='';$('advsum').innerHTML=`<div class="verdict v-bad">${tried[0][1].err} Ook niet met smaller plooimes (60° / gooseneck). Kies een ander profiel of opdeling (bv. zetten in 2 delen, speciaal gereedschap).</div>`;return}
   const flips=res.steps.filter(s=>s.flip).length,turns=res.steps.filter((s,k)=>k&&s.rev!==res.steps[k-1].rev).length;
   const warns=res.steps.filter(s=>s.r.warn).length;
   let msg=`Advies met <b>${PUN[used].n}</b>. Keren van het stuk (over de lengteas): <b>${flips}×</b>, omdraaien (kop-staart): <b>${turns}×</b>.`;
@@ -468,7 +468,7 @@ function advise(L,A,t,r,K,V,dt,btol,srcs){
   const crit=srcs.filter(x=>x.g==='hoek'&&Math.abs(x.sm)*x.tol>0).sort((a,b)=>Math.abs(b.sm*b.tol)-Math.abs(a.sm*a.tol))[0];
   if(crit)msg+=` Kritische zet voor de gekozen maat: <b>${crit.n.replace(' (hoek)','')}</b> (±${fmt(Math.abs(crit.sm*crit.tol),3)} mm) – zet deze met aanslag op een gezette flens en meet de hoek na het eerste stuk.`;
   $('advsum').innerHTML=`<div class="verdict ${cls}" style="font-weight:500">${msg}</div>`;
-  addAdv(relaxed||used!==sel||warns?'warn':'info',`Plooivolgorde${relaxed?' (speciaal gereedschap nodig)':''}: ${res.steps.map(x=>'Z'+(x.i+1)).join(' → ')} met ${PUN[used].n}${used!==sel?' (gekozen mes niet haalbaar)':''}; ${flips}× keren.`);
+  addAdvC('volg',relaxed||used!==sel||warns?'warn':'info',`Plooivolgorde${relaxed?' (speciaal gereedschap nodig)':''}: ${res.steps.map(x=>'Z'+(x.i+1)).join(' → ')} met ${PUN[used].n}${used!==sel?' (gekozen mes niet haalbaar)':''}; ${flips}× keren.`);
   $('adv').innerHTML='<tr><th>Stap</th><th>Zet</th><th>Stuk</th><th>Aanslag tegen</th><th class="n">Aanslag A (mm)</th><th class="n">± mm</th><th>Opmerking</th><th>Schets</th></tr>'+
    res.steps.map((st,k)=>{const i=st.i,side=st.rev?`kant L${i+2}…`:`kant L1…L${i+1}`;
     const refTxt=st.ref.edge?'Blankrand':`Flens na Z${st.ref.from+1}`;
@@ -534,10 +534,27 @@ function intentInfo(){
   $('intent').addEventListener('change',()=>{applyIntent();delete $('k').dataset.man;calc()});
 })();
 
-let ADV=[];const addAdv=(l,x)=>ADV.push({l,x});
-function renderAdv(){const ord={bad:0,warn:1,info:2,ok:3},ic={bad:'⛔',warn:'⚠️',info:'💡',ok:'✅'},cl={bad:'v-bad',warn:'v-warn',info:'v-inf',ok:'v-ok'};
-  const a=[...ADV].sort((x,y)=>ord[x.l]-ord[y.l]);
-  $('advice').innerHTML=a.length?a.map(x=>`<div class="verdict ${cl[x.l]}" style="font-weight:500;margin-top:6px">${ic[x.l]} ${x.x}</div>`).join(''):'<div class="note">Geen opmerkingen.</div>'}
+let ADV=[];const addAdvC=(c,l,x)=>ADV.push({l,x,c});
+const ADV_SEC=[['mat','1. Materiaal & breukrisico','Haalbaarheid van de zet zelf: eerst dit, anders is de rest niet relevant.'],
+ ['tool','2. Gereedschap & afmetingen','V-matrijs, radius, minimale beenlengte, zetkracht.'],
+ ['gat','3. Gaten bij zetten','Vervorming van gaten en sleuven.'],
+ ['tol','4. Tolerantie t.o.v. eis','Haalt de maat de gewenste tolerantie?'],
+ ['volg','5. Plooivolgorde & referentie','Stapvolgorde, plooimes en aanslag.'],
+ ['proc','6. Proces: K-factor & springback','Kalibratie en correcties na het eerste stuk.'],
+ ['norm','7. Norm & intent','Normkeuze en aandachtspunten van het design intent.']];
+function renderAdv(){
+  const ord={bad:0,warn:1,info:2,ok:3},ic={bad:'⛔',warn:'⚠️',info:'💡',ok:'✅'},cl={bad:'v-bad',warn:'v-warn',info:'v-inf',ok:'v-ok'};
+  const nb=ADV.filter(a=>a.l==='bad').length,nw=ADV.filter(a=>a.l==='warn').length;
+  const bad=ADV_SEC.filter(([k])=>ADV.some(a=>a.c===k&&a.l==='bad')).map(x=>x[1].replace(/^\d+\.\s*/,''));
+  let h=nb?`<div class="verdict v-bad">⛔ Niet haalbaar zoals ontworpen: ${nb} ${nb>1?'blokkerende punten':'blokkerend punt'} (${bad.join(', ')}). Los die op in de volgorde hieronder.</div>`:
+        nw?`<div class="verdict v-warn">⚠️ Haalbaar met ${nw} aandachtspunt${nw>1?'en':''}. Werk de lijst van boven naar beneden af.</div>`:
+        `<div class="verdict v-ok">✅ Geen knelpunten gevonden.</div>`;
+  ADV_SEC.forEach(([k,title,sub])=>{const it=ADV.filter(a=>a.c===k).sort((x,y)=>ord[x.l]-ord[y.l]);if(!it.length)return;
+    const w=it[0].l;
+    h+=`<div style="margin-top:12px;font-weight:700;font-size:13px">${ic[w]} ${title} <span style="font-weight:400;color:var(--mut);font-size:12px">– ${sub}</span></div>`+
+       it.map(x=>`<div class="verdict ${cl[x.l]}" style="font-weight:500;margin-top:4px">${x.x}</div>`).join('')});
+  $('advice').innerHTML=h;
+}
 function riskCheck(t,r,K,m,V,air){
   const f=num($('rg').value)*num($('rq').value)*num($('rt2').value);
   const rows=bends.map((b,i)=>{const hem=b.a>=150?1.3:1;
@@ -556,8 +573,8 @@ function riskCheck(t,r,K,m,V,air){
     if(num($('rq').value)>1)tip+=' Ontbraam / verwijder de snijkant aan de buitenzijde van de zet (braamzijde naar binnen).';
     if(worst.use>1.5)tip+=' Overweeg een rekbaarder kwaliteit (bv. DC04, 5754) of een zachtere toestand (gegloeid / O-H111).';
     const tmax=r/worst.rtmin;tip+=` Bij r = ${fmt(r)} mm is de maximale plaatdikte voor dit materiaal ≈ ${fmt(tmax,1)} mm.`;
-    addAdv(worst.lvl,`Breukrisico ${worst.lvl==='bad'?'<b>hoog</b>':'verhoogd'} bij Z${worst.i+1}: <b>r/t = ${fmt(r/t,2)}</b> tegen minimaal ${fmt(worst.rtmin,2)} nodig (benutting ${fmt(worst.use*100,0)}%; r = ${fmt(r)} mm, r<sub>min,eff</sub> ≈ ${fmt(worst.rmin)} mm).${tip}`)}
-  else addAdv('ok',`Breukrisico laag: r/t = ${fmt(r/t,2)} tegen minimaal ${fmt(worst.rtmin,2)} nodig (benutting ${fmt(worst.use*100,0)}%).`);
+    addAdvC('mat',worst.lvl,`Breukrisico ${worst.lvl==='bad'?'<b>hoog</b>':'verhoogd'} bij Z${worst.i+1}: <b>r/t = ${fmt(r/t,2)}</b> tegen minimaal ${fmt(worst.rtmin,2)} nodig (benutting ${fmt(worst.use*100,0)}%; r = ${fmt(r)} mm, r<sub>min,eff</sub> ≈ ${fmt(worst.rmin)} mm).${tip}`)}
+  else addAdvC('mat','ok',`Breukrisico laag: r/t = ${fmt(r/t,2)} tegen minimaal ${fmt(worst.rtmin,2)} nodig (benutting ${fmt(worst.use*100,0)}%).`);
 }
 function genAdvice(o){
   const {t,r,K,V,m,src,M,F,L,A,req,a,b,air}=o;
@@ -566,18 +583,18 @@ function genAdvice(o){
     if(M.wc>req&&c){
       const pct=Math.round(c.c/M.wc*100),after=M.wc-c.c/2;
       const tip=c.g==='hoek'?'Verklein de hoektolerantie (nauwkeurige machine/hoekmeting, hoek corrigeren na eerste stuk) of verplaats de maat-referentie dichter bij die zet.':c.g==='been'?'Verklein de beenlengte-tolerantie (nauwkeuriger aanslag/lasersnede) of meet vanaf de zet zelf.':'Kies de dikteklasse "Nauwkeurig" of meet de dikte per plaat; bij maat op tegenoverliggend vlak telt dikte direct mee.';
-      addAdv(M.rss<=req?'warn':'bad',`Maat P${a}→P${b}: worst case ±${fmt(M.wc)} mm > eis ±${fmt(req)} mm. Grootste bijdrage <b>${c.n}</b> (${pct}%). ${tip} Halveren van die tolerantie geeft ±${fmt(after)} mm.`)}
-    else if(M.wc<=req)addAdv('ok',`Maat P${a}→P${b} haalbaar: worst case ±${fmt(M.wc)} mm ≤ eis ±${fmt(req)} mm.`);
+      addAdvC('tol',M.rss<=req?'warn':'bad',`Maat P${a}→P${b}: worst case ±${fmt(M.wc)} mm > eis ±${fmt(req)} mm. Grootste bijdrage <b>${c.n}</b> (${pct}%). ${tip} Halveren van die tolerantie geeft ±${fmt(after)} mm.`)}
+    else if(M.wc<=req)addAdvC('tol','ok',`Maat P${a}→P${b} haalbaar: worst case ±${fmt(M.wc)} mm ≤ eis ±${fmt(req)} mm.`);
   }
   if(String(CUR.Ksrc).startsWith('tabel')){
     const dF=A.reduce((s,x)=>s+rad(Math.abs(x))*t*.03,0);
-    addAdv('info',`K-factor is een tabelwaarde (niet gekalibreerd voor ${m.n}, t = ${fmt(t,2)}, V = ${V}). K ± 0,03 geeft ± ${fmt(dF)} mm op de afwikkeling. Zet een proefstrip en gebruik de kalibratie-kaart.`)}
+    addAdvC('proc','info',`K-factor is een tabelwaarde (niet gekalibreerd voor ${m.n}, t = ${fmt(t,2)}, V = ${V}). K ± 0,03 geeft ± ${fmt(dF)} mm op de afwikkeling. Zet een proefstrip en gebruik de kalibratie-kaart.`)}
   const short=L.map((l,i)=>({l,i})).filter(x=>x.l<0.7*V);
   if(short.length){const vmax=VS.filter(v=>0.7*v<=Math.min(...short.map(x=>x.l))).pop();
-    addAdv('bad',`Been ${short.map(x=>'L'+(x.i+1)+' ('+fmt(x.l,1)+' mm)').join(', ')} korter dan 0,7·V = ${fmt(.7*V,1)} mm: valt in de matrijs of wordt niet vlak ondersteund. ${vmax?`Kies V ≤ ${vmax} mm (let op: kleinere r, zie breukrisico) of verleng het been.`:'Verleng het been of gebruik speciaal gereedschap.'}`)}
-  if(air){const dF=1.42*m.Rm*t*t/V;addAdv('info',`Zetkracht per zet ≈ ${fmt(dF,0)} kN/m (90°, V = ${V} mm). Machinehoek met springback: zie zettabel (${fmt(m.sb,1)}° bij 90°, corrigeer na eerste stuk).`)}
-  if($('src').value==='din')addAdv('info','DIN 6935 geselecteerd: de tool bevat de normwaarden niet. Vul de tolerantie per zet en been zelf in uit je exemplaar van de norm.');
-  if(bends.some(x=>x.a<30))addAdv('info','Zetten < 30° hebben weinig invloed op de maat maar een groot aandeel in hoek-spreiding door springback: meet na eerste stuk.');
+    addAdvC('tool','bad',`Been ${short.map(x=>'L'+(x.i+1)+' ('+fmt(x.l,1)+' mm)').join(', ')} korter dan 0,7·V = ${fmt(.7*V,1)} mm: valt in de matrijs of wordt niet vlak ondersteund. ${vmax?`Kies V ≤ ${vmax} mm (let op: kleinere r, zie breukrisico) of verleng het been.`:'Verleng het been of gebruik speciaal gereedschap.'}`)}
+  if(air){const dF=1.42*m.Rm*t*t/V;addAdvC('tool','info',`Zetkracht per zet ≈ ${fmt(dF,0)} kN/m (90°, V = ${V} mm). Machinehoek met springback: zie zettabel (${fmt(m.sb,1)}° bij 90°, corrigeer na eerste stuk).`)}
+  if($('src').value==='din')addAdvC('norm','info','DIN 6935 geselecteerd: de tool bevat de normwaarden niet. Vul de tolerantie per zet en been zelf in uit je exemplaar van de norm.');
+  if(bends.some(x=>x.a<30))addAdvC('proc','info','Zetten < 30° hebben weinig invloed op de maat maar een groot aandeel in hoek-spreiding door springback: meet na eerste stuk.');
 }
 
 function offPoints(L,A,d){ // profiellijn verschoven naar links (plaatzijde) over d
@@ -598,7 +615,7 @@ function calc(){
   applyMat();
   ADV=[];
   intentInfo();
-  if(INTENT[$('intent').value]&&INTENT[$('intent').value].note)addAdv('info','<b>'+INTENT[$('intent').value].n+':</b> '+INTENT[$('intent').value].note);
+  if(INTENT[$('intent').value]&&INTENT[$('intent').value].note)addAdvC('norm','info','<b>'+INTENT[$('intent').value].n+':</b> '+INTENT[$('intent').value].note);
   $('ninfo').innerHTML=normTxt().lines.map(x=>'• '+x).join('<br>')+`<br>• Dikte-norm: ${curNm()}${$('ndt').value==='auto'?' (uit materiaal)':' (alleen label; % uit database)'}`;
   const t=num($('t').value),dt=num($('dt').value),r=num($('r').value),K=num($('k').value);
   const cls=$('cls').value,auto=$('src').value==='iso';
@@ -1060,10 +1077,10 @@ function holeCheck(t,r,K){
   const slotTxt=x=>x.dt<0?'':x.slot.fits?` Ontlastingsgleuf: ${fmt(x.slot.w,1)} × ${fmt(x.slot.L,1)} mm, parallel aan de zetlijn, midden ${fmt(-x.slot.xc,1)} mm vóór het buigbegin.`:` Ontlastingsgleuf past niet (te weinig ruimte tussen gat en zet).`;
   const desc=x=>`${x.h.type==='s'?'sleuf':'gat'} ${fmt(x.h.d,1)} bij Z${x.k+1}`;
   const mv=x=>{const need=x.req-x.dt;return `verplaats ≥ ${fmt(need,1)} mm van de zet af (hart ≥ ${fmt(x.h.c+need,1)} mm)`};
-  bad.forEach(x=>addAdv('bad',x.dt<0?`<b>${desc(x)} ligt in de buigzone</b> (rand ${fmt(-x.dt,1)} mm voorbij het buigbegin): het gat vervormt of scheurt. ${mv(x)}, of maak het gat ná het zetten (lasersnij/boor). Een ontlastingsgleuf helpt hier niet.`:`${desc(x)}: rand ligt ${fmt(x.dt,1)} mm van het buigbegin, minimaal ${fmt(x.req,1)} mm (2,5/4·t + r). Gat wordt ovaal en zet uit. ${mv(x)}, of maak het gat ná het zetten.${slotTxt(x)}`));
-  warn.forEach(x=>addAdv('warn',`${desc(x)}: afstand ${fmt(x.dt,1)} mm tegen aanbevolen ${fmt(x.req,1)} mm; lichte vervorming mogelijk. Controleer op het eerste stuk, of verplaats ${fmt(x.req-x.dt,1)} mm.${slotTxt(x)}`));
-  if(rows.length&&!bad.length&&!warn.length)addAdv('ok',`Gaten bij zetten: afstanden voldoen (kleinste marge ${fmt(Math.min(...rows.map(x=>x.dt-x.req)),1)} mm boven het minimum).`);
-  if(rows.some(x=>x.lvl!=='ok')&&r>0)addAdv('info',`Gaten dicht bij een zet: een grotere binnenradius (nu ${fmt(r)} mm) vergroot de vereiste afstand met dezelfde waarde; een kleinere radius verkleint die maar vergroot het breukrisico.`);
+  bad.forEach(x=>addAdvC('gat','bad',x.dt<0?`<b>${desc(x)} ligt in de buigzone</b> (rand ${fmt(-x.dt,1)} mm voorbij het buigbegin): het gat vervormt of scheurt. ${mv(x)}, of maak het gat ná het zetten (lasersnij/boor). Een ontlastingsgleuf helpt hier niet.`:`${desc(x)}: rand ligt ${fmt(x.dt,1)} mm van het buigbegin, minimaal ${fmt(x.req,1)} mm (2,5/4·t + r). Gat wordt ovaal en zet uit. ${mv(x)}, of maak het gat ná het zetten.${slotTxt(x)}`));
+  warn.forEach(x=>addAdvC('gat','warn',`${desc(x)}: afstand ${fmt(x.dt,1)} mm tegen aanbevolen ${fmt(x.req,1)} mm; lichte vervorming mogelijk. Controleer op het eerste stuk, of verplaats ${fmt(x.req-x.dt,1)} mm.${slotTxt(x)}`));
+  if(rows.length&&!bad.length&&!warn.length)addAdvC('gat','ok',`Gaten bij zetten: afstanden voldoen (kleinste marge ${fmt(Math.min(...rows.map(x=>x.dt-x.req)),1)} mm boven het minimum).`);
+  if(rows.some(x=>x.lvl!=='ok')&&r>0)addAdvC('gat','info',`Gaten dicht bij een zet: een grotere binnenradius (nu ${fmt(r)} mm) vergroot de vereiste afstand met dezelfde waarde; een kleinere radius verkleint die maar vergroot het breukrisico.`);
 }
 (function(){
   $('addHole').onclick=()=>{holes.push({z:0,d:6,type:'r',c:15});renderHoles();calc()};
