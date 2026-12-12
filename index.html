@@ -77,7 +77,7 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
       <label>Toleranties-klasse ISO 2768-1
         <select id="cls"><option value="f">f – fijn</option><option value="m" selected>m – middel</option><option value="c">c – grof</option><option value="v">v – zeer grof</option></select></label>
       <label>Tolerantiebron
-        <select id="src"><option value="iso">Automatisch (ISO 2768-1)</option><option value="man">Handmatig per zet/been</option></select></label>
+        <select id="src"><option value="iso">ISO 2768-1 (automatisch)</option><option value="din">DIN 6935 (waarden handmatig)</option><option value="man">Eigen toleranties (handmatig)</option></select></label>
     </div>
     <div id="matinfo" class="note"></div>
     <div id="matwarn"></div>
@@ -87,6 +87,18 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
       <label>Snijkant (buitenzijde zet)<select id="rq"><option value="1">Gefreesd / ontbraamd</option><option value="1.1">Lasersnede</option><option value="1.3">Gestanst / braam aan buitenzijde</option></select></label>
       <label>Temperatuur plaat<select id="rt2"><option value="1">≥ 15 °C</option><option value="1.1">5–15 °C</option><option value="1.3">&lt; 5 °C</option></select></label>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>Normen</h2>
+    <div class="grid">
+      <label>Algemene toleranties<select id="nsrc2" disabled><option>zie "Tolerantiebron" hierboven</option></select></label>
+      <label>ISO 2768-2 vorm &amp; plaats<select id="n2"><option value="">Niet vermelden</option><option value="H">H</option><option value="K">K</option><option value="L">L</option></select></label>
+      <label>Dikte-norm (label op tekening)<select id="ndt"><option value="auto">Uit materiaal</option><option>EN 10131</option><option>EN 10051</option><option>EN 10029</option><option>EN 10143</option><option>EN ISO 9445</option><option>EN ISO 9444</option><option>EN 485-4</option><option>EN 1652</option></select></label>
+      <label>Snijkwaliteit ISO 9013<select id="n9"><option value="">Niet vermelden</option><option value="maattolerantieklasse 1">Maattolerantieklasse 1</option><option value="maattolerantieklasse 2">Maattolerantieklasse 2</option></select></label>
+      <label>Randtoestand ISO 13715<select id="n13"><option value="">Niet vermelden</option><option value="+0,3">Braam toegestaan ≤ 0,3 mm</option><option value="−0,3">Rand gebroken / ontbraamd ≥ 0,3 mm</option></select></label>
+    </div>
+    <div id="ninfo" class="note"></div>
   </div>
 
   <div class="card">
@@ -276,9 +288,9 @@ const MAT0=[
 {n:'Staal S235JR',A:26,en:'1.0038',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1,sb:1.5,rho:7.85,Rm:400,tn:9,ts:6},
 {n:'Staal S355J2',A:20,en:'1.0577',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:1.5,sb:2,rho:7.85,Rm:510,tn:9,ts:6},
 {n:'Weathering S355J2W (Corten)',A:20,en:'1.8965',nm:'EN 10051',k1:0.38,k2:0.43,k3:0.5,vp:16,rm:2,sb:2,rho:7.85,Rm:510,tn:9,ts:6},
-{n:'RVS 304 (2B)',A:45,en:'1.4301',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:7.9,Rm:620,tn:8,ts:5},
-{n:'RVS 316L (2B)',A:40,en:'1.4404',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:8.0,Rm:600,tn:8,ts:5},
-{n:'RVS 430',A:22,en:'1.4016',nm:'EN 10088-2',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:2.5,rho:7.7,Rm:500,tn:8,ts:5},
+{n:'RVS 304 (2B)',A:45,en:'1.4301',nm:'EN ISO 9445',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:7.9,Rm:620,tn:8,ts:5},
+{n:'RVS 316L (2B)',A:40,en:'1.4404',nm:'EN ISO 9445',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:3,rho:8.0,Rm:600,tn:8,ts:5},
+{n:'RVS 430',A:22,en:'1.4016',nm:'EN ISO 9445',k1:0.4,k2:0.45,k3:0.5,vp:21,rm:1,sb:2.5,rho:7.7,Rm:500,tn:8,ts:5},
 {n:'Aluminium 1050 H14',A:5,en:'EN AW-1050A',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:.5,sb:1.5,rho:2.71,Rm:105,tn:7,ts:5},
 {n:'Aluminium 5754 H22',A:10,en:'EN AW-5754',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:2,rho:2.66,Rm:215,tn:7,ts:5},
 {n:'Aluminium 5083 H111',A:14,en:'EN AW-5083',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1.5,sb:2.5,rho:2.66,Rm:300,tn:7,ts:5},
@@ -288,6 +300,7 @@ const MAT0=[
 {n:'Aluminium 6061 T6',en:'EN AW-6061',nm:'EN 485-4',A:10,k1:.33,k2:.40,k3:.50,vp:15,rm:3,sb:3,rho:2.70,Rm:310,tn:7,ts:5},
 {n:'Aluminium 6061 T4',en:'EN AW-6061',nm:'EN 485-4',A:16,k1:.33,k2:.40,k3:.50,vp:15,rm:1.5,sb:2.5,rho:2.70,Rm:240,tn:7,ts:5}];
 let MAT=JSON.parse(localStorage.getItem('plooiMat3')||'null')||JSON.parse(JSON.stringify(MAT0));
+MAT.forEach(x=>{if(x.nm==='EN 10088-2')x.nm='EN ISO 9445'});
 {const n0=+(localStorage.getItem('plooiMatN')||(localStorage.getItem('plooiMat3')?15:MAT0.length));
  if(n0<MAT0.length){MAT.push(...JSON.parse(JSON.stringify(MAT0.slice(n0))));localStorage.setItem('plooiMat3',JSON.stringify(MAT))}
  localStorage.setItem('plooiMatN',MAT0.length)}
@@ -324,7 +337,7 @@ function applyMat(){
     CUR.Ksrc=cal?`kalibratie${cal.m?' ('+cal.m+')':''}, t=${fmt(cal.t,2)}, V=${cal.V}`:`tabelwaarde voor r/t = ${fmt(rt,2)} (${rt<=1?'≤1':rt<=3?'1–3':'>3'})`;
   }else CUR.Ksrc='handmatig';
   $('kinfo').innerHTML=`V-matrijs ${V} mm, r/t = ${fmt(rt,2)}. K-factor: ${CUR.Ksrc}. Min. uitwendig been ≈ ${fmt(0.7*V,1)} mm (0,7·V).`;
-  $('matinfo').innerHTML=`${m.n}: dikte-norm ${m.nm}, Rm ≈ ${m.Rm} MPa, springback ≈ ${fmt(m.sb,1)}° (lucht­buigen: compenseer door ${fmt(m.sb,1)}° extra door te zetten), r<sub>min</sub> ≈ ${fmt(m.rm,1)}·t = ${fmt(m.rm*t)} mm. Zetkracht 90° ≈ ${fmt(1.42*m.Rm*t*t/V,0)} kN/m (1,42·Rm·t²/V).`;
+  $('matinfo').innerHTML=`${m.n}: dikte-norm ${curNm()}, Rm ≈ ${m.Rm} MPa, springback ≈ ${fmt(m.sb,1)}° (lucht­buigen: compenseer door ${fmt(m.sb,1)}° extra door te zetten), r<sub>min</sub> ≈ ${fmt(m.rm,1)}·t = ${fmt(m.rm*t)} mm. Zetkracht 90° ≈ ${fmt(1.42*m.Rm*t*t/V,0)} kN/m (1,42·Rm·t²/V).`;
   $('matwarn').innerHTML=r<m.rm*t-1e-9?`<div class="verdict v-bad">Binnenradius ${fmt(r)} mm is kleiner dan minimale zetradius ${fmt(m.rm*t)} mm (${fmt(m.rm,1)}·t) – kans op scheuren.</div>`:'';
 }
 
@@ -462,6 +475,15 @@ function advise(L,A,t,r,K,V,dt,btol,srcs){
 }
 
 
+const curNm=()=>{const v=$('ndt').value;return v==='auto'?curMat().nm:v};
+function normTxt(){
+  const src=$('src').value,cls=$('cls').value,n2=$('n2').value,n9=$('n9').value,n13=$('n13').value;
+  const gen=src==='iso'?`ISO 2768-${cls}${n2}`:src==='din'?'DIN 6935 (waarden volgens tabel)':'volgens aangegeven waarden';
+  const lines=[`Algemene toleranties: ${src==='iso'?`ISO 2768-1 klasse ${cls}${n2?` en ISO 2768-2 klasse ${n2}`:''}`:gen}`];
+  if(n9)lines.push(`Snijkwaliteit: ISO 9013, ${n9}`);
+  if(n13)lines.push(`Randtoestand: ISO 13715, ${n13}`);
+  return{gen,lines};
+}
 let ADV=[];const addAdv=(l,x)=>ADV.push({l,x});
 function renderAdv(){const ord={bad:0,warn:1,info:2,ok:3},ic={bad:'⛔',warn:'⚠️',info:'💡',ok:'✅'},cl={bad:'v-bad',warn:'v-warn',info:'v-inf',ok:'v-ok'};
   const a=[...ADV].sort((x,y)=>ord[x.l]-ord[y.l]);
@@ -504,6 +526,7 @@ function genAdvice(o){
   if(short.length){const vmax=VS.filter(v=>0.7*v<=Math.min(...short.map(x=>x.l))).pop();
     addAdv('bad',`Been ${short.map(x=>'L'+(x.i+1)+' ('+fmt(x.l,1)+' mm)').join(', ')} korter dan 0,7·V = ${fmt(.7*V,1)} mm: valt in de matrijs of wordt niet vlak ondersteund. ${vmax?`Kies V ≤ ${vmax} mm (let op: kleinere r, zie breukrisico) of verleng het been.`:'Verleng het been of gebruik speciaal gereedschap.'}`)}
   if(air){const dF=1.42*m.Rm*t*t/V;addAdv('info',`Zetkracht per zet ≈ ${fmt(dF,0)} kN/m (90°, V = ${V} mm). Machinehoek met springback: zie zettabel (${fmt(m.sb,1)}° bij 90°, corrigeer na eerste stuk).`)}
+  if($('src').value==='din')addAdv('info','DIN 6935 geselecteerd: de tool bevat de normwaarden niet. Vul de tolerantie per zet en been zelf in uit je exemplaar van de norm.');
   if(bends.some(x=>x.a<30))addAdv('info','Zetten < 30° hebben weinig invloed op de maat maar een groot aandeel in hoek-spreiding door springback: meet na eerste stuk.');
 }
 
@@ -524,6 +547,7 @@ function flat(L,A,t,r,K){
 function calc(){
   applyMat();
   ADV=[];
+  $('ninfo').innerHTML=normTxt().lines.map(x=>'• '+x).join('<br>')+`<br>• Dikte-norm: ${curNm()}${$('ndt').value==='auto'?' (uit materiaal)':' (alleen label; % uit database)'}`;
   const t=num($('t').value),dt=num($('dt').value),r=num($('r').value),K=num($('k').value);
   const cls=$('cls').value,auto=$('src').value==='iso';
   const L=legs.map(l=>l.L), A=bends.map(b=>b.a*b.dir);
@@ -781,8 +805,8 @@ function buildDrawing(){
     [`Z${i+1}`,`${fmt(Math.abs(a),1)}°`,dms(tol),fmt(g.r),fmt(g.BD[i]),fmt(pos[i]),Math.sign(a)===Math.sign(g.A[0])?'omhoog (=Z1)':'omlaag'].forEach((v,k)=>o+=TX(cx[k],y,v,{s:2.3}))});
   o+=LN(152,ty+6.5,285,ty+6.5,'#000',.2);
   // toleranties / noten
-  const ny=128,nt=[`Algemene toleranties: ${auto?`ISO 2768-1 klasse ${cls}`:'volgens aangegeven waarden'}`,
-   `Plaatdikte t = ${fmt(g.t,2)} ±${fmt(S.dt??num($('dt').value),2)} mm (${m.nm})`,
+  const ny=128,NT=normTxt(),nt=[...NT.lines,
+   `Plaatdikte t = ${fmt(g.t,2)} ±${fmt(S.dt??num($('dt').value),2)} mm (${curNm()})`,
    `Materiaal: ${m.n} (${m.en}); K-factor ${fmt(g.K,2)}; zetmethode: ${$('rsrc').value==='air'?'luchtbuigen V='+CUR.V+' mm':'vaste radius'}`,
    S.M?`Kritische maat P${S.a}→P${S.b} (${S.face==='opp'?'tegenoverliggend vlak':'profiellijn'}): ${fmt(Math.abs(S.m0))} mm, worst case ±${fmt(S.M.wc)} / statistisch ±${fmt(S.M.rss)} mm`:'',
    S.F?`Afwikkeling ${fmt(total)} mm, tolerantie worst case ±${fmt(S.F.wc)} mm`:'',
@@ -790,7 +814,7 @@ function buildDrawing(){
   o+=TX(10,ny,'Toleranties & noten',{b:1});nt.filter(Boolean).forEach((x,i)=>o+=TX(10,ny+6+i*5,x,{s:2.5}));
   // titelblok
   const bx=150,by=165,bw=138,bh=36;o+=`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="none" stroke="#000" stroke-width=".5"/>`+LN(bx,by+12,bx+bw,by+12)+LN(bx,by+24,bx+bw,by+24)+LN(bx+70,by+12,bx+70,by+bh);
-  o+=TX(bx+3,by+5,'Omschrijving',{s:1.8,c:'#555'})+TX(bx+3,by+10.5,$('dtitle').value,{s:4,b:1})+TX(bx+3,by+17,'Materiaal / dikte',{s:1.8,c:'#555'})+TX(bx+3,by+22,`${m.n}  t=${fmt(g.t,2)}`,{s:3})+TX(bx+3,by+29,'Tolerantie',{s:1.8,c:'#555'})+TX(bx+3,by+34,auto?`ISO 2768-1 ${cls}`:'zie tabel',{s:3});
+  o+=TX(bx+3,by+5,'Omschrijving',{s:1.8,c:'#555'})+TX(bx+3,by+10.5,$('dtitle').value,{s:4,b:1})+TX(bx+3,by+17,'Materiaal / dikte',{s:1.8,c:'#555'})+TX(bx+3,by+22,`${m.n}  t=${fmt(g.t,2)}`,{s:3})+TX(bx+3,by+29,'Tolerantie',{s:1.8,c:'#555'})+TX(bx+3,by+34,NT.gen,{s:3});
   o+=TX(bx+73,by+17,'Tekeningnr.',{s:1.8,c:'#555'})+TX(bx+73,by+22,$('dnr').value,{s:3,b:1})+TX(bx+73,by+29,'Getekend / datum',{s:1.8,c:'#555'})+TX(bx+73,by+34,`${$('dby').value||'-'}  ${new Date().toISOString().slice(0,10)}`,{s:2.8})+TX(bx+73,by+5,'Blad 1/1 · mm',{s:2.4});
   return o+'</svg>';
 }
