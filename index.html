@@ -2,7 +2,14 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c2430">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Plooiwerk">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>Plooiwerk tolerantie – sheetmetal</title>
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--ink:#1c2430;--mut:#667085;--line:#d9dee6;--acc:#0b6bcb;--ok:#127a3e;--bad:#b42318;--warn:#a15c07}
@@ -10,8 +17,11 @@
 body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 header{padding:16px 24px;background:#1c2430;color:#fff}
 header h1{margin:0;font-size:20px}header p{margin:2px 0 0;color:#aab4c3;font-size:13px}
-main{max-width:1200px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(320px,430px) 1fr;gap:16px}
-@media(max-width:900px){main{grid-template-columns:1fr}}
+main{max-width:1200px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(320px,430px) minmax(0,1fr);gap:16px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.card{overflow-x:auto}
+header{padding-top:max(16px,env(safe-area-inset-top))}
+@media(display-mode:standalone){header{padding-top:max(12px,env(safe-area-inset-top))}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:16px}
 .card h2{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
@@ -38,6 +48,13 @@ button.x{padding:2px 7px;color:var(--bad)}
 svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);border-radius:8px}
 .bar{height:8px;background:var(--acc);border-radius:4px;min-width:1px}
 @media print{header{background:#fff;color:#000}button,.noprint{display:none}main{display:block}}
+@media(max-width:640px){
+  body{font-size:15px}main{padding:8px;gap:8px}.card{padding:10px;margin-bottom:8px}
+  input,select{font-size:16px;padding:8px}button{padding:9px 12px}
+  .grid{grid-template-columns:1fr}.grid label[style*="grid-column"]{grid-column:auto!important}
+  .kpi{grid-template-columns:repeat(2,1fr)}.kpi b{font-size:17px}
+  header h1{font-size:18px}
+}
 </style>
 </head>
 <body>
@@ -789,9 +806,14 @@ function render3d(){
   $('v3dinfo').textContent=mode==='nom'?'Nominaal profiel.':`${mode==='min'?'Minimum':'Maximum'}-toestand (${$('vf').value}% van de tolerantie): ${cur.d.join(', ')||'geen afwijking'}.`;
 }
 (function(){const cv=$('v3d');
-  cv.addEventListener('mousedown',e=>{VW.drag=[e.clientX,e.clientY];cv.style.cursor='grabbing'});
-  window.addEventListener('mouseup',()=>{VW.drag=null;cv.style.cursor='grab'});
-  window.addEventListener('mousemove',e=>{if(!VW.drag)return;VW.ry+=(e.clientX-VW.drag[0])*0.01;VW.rx+=(e.clientY-VW.drag[1])*0.01;VW.rx=Math.max(-1.55,Math.min(1.55,VW.rx));VW.drag=[e.clientX,e.clientY];render3d()});
+  cv.style.touchAction='none';
+  const ptrs=new Map();let pinch=0;
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}cv.style.cursor='grabbing'});
+  const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=0;if(!ptrs.size)cv.style.cursor='grab'};
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+    if(ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch){VW.z=Math.max(.3,Math.min(5,VW.z*d/pinch))}pinch=d;render3d();return}
+    VW.ry+=(e.clientX-prev[0])*0.01;VW.rx+=(e.clientY-prev[1])*0.01;VW.rx=Math.max(-1.55,Math.min(1.55,VW.rx));render3d()});
   cv.addEventListener('wheel',e=>{e.preventDefault();VW.z=Math.max(.3,Math.min(5,VW.z*(e.deltaY<0?1.1:.9)));render3d()},{passive:false});
   $('vreset').onclick=()=>{VW.rx=-0.55;VW.ry=0.65;VW.z=1;render3d()};
   ['vg','vex','vf'].forEach(id=>$(id).addEventListener('input',render3d));
@@ -1233,6 +1255,7 @@ $('mReset').onclick=()=>{MAT=JSON.parse(JSON.stringify(MAT0));saveMat();$('mat')
 $('addLeg').onclick=()=>{legs.push({L:20,tol:.2});bends.push({a:90,dir:1,tol:.5});renderInputs();renderHoles();calc()};
 
 fillMat();$('mat').value=0;renderCal();renderMdb();renderTables();renderInputs();$('pa').value=0;$('pb').value=3;calc();
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!/^(file)/.test(location.protocol)){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 </script>
 </body>
 </html>
