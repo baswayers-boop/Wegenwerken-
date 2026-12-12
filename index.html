@@ -259,8 +259,13 @@ const MAT0=[
 {n:'Aluminium 5083 H111',A:14,en:'EN AW-5083',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1.5,sb:2.5,rho:2.66,Rm:300,tn:7,ts:5},
 {n:'Aluminium 6082 T6',A:8,en:'EN AW-6082',nm:'EN 485-4',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:3,sb:3,rho:2.70,Rm:310,tn:7,ts:5},
 {n:'Koper Cu-DHP R240',A:10,en:'CW024A',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:.5,sb:1,rho:8.94,Rm:240,tn:7,ts:5},
-{n:'Messing CuZn37 R300',A:10,en:'CW508L',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:1.5,rho:8.45,Rm:300,tn:7,ts:5}];
+{n:'Messing CuZn37 R300',A:10,en:'CW508L',nm:'EN 1652',k1:0.33,k2:0.4,k3:0.5,vp:15,rm:1,sb:1.5,rho:8.45,Rm:300,tn:7,ts:5},
+{n:'Aluminium 6061 T6',en:'EN AW-6061',nm:'EN 485-4',A:10,k1:.33,k2:.40,k3:.50,vp:15,rm:3,sb:3,rho:2.70,Rm:310,tn:7,ts:5},
+{n:'Aluminium 6061 T4',en:'EN AW-6061',nm:'EN 485-4',A:16,k1:.33,k2:.40,k3:.50,vp:15,rm:1.5,sb:2.5,rho:2.70,Rm:240,tn:7,ts:5}];
 let MAT=JSON.parse(localStorage.getItem('plooiMat3')||'null')||JSON.parse(JSON.stringify(MAT0));
+{const n0=+(localStorage.getItem('plooiMatN')||(localStorage.getItem('plooiMat3')?15:MAT0.length));
+ if(n0<MAT0.length){MAT.push(...JSON.parse(JSON.stringify(MAT0.slice(n0))));localStorage.setItem('plooiMat3',JSON.stringify(MAT))}
+ localStorage.setItem('plooiMatN',MAT0.length)}
 const curMat=()=>MAT[+$('mat').value]||MAT[0];
 const saveMat=()=>localStorage.setItem('plooiMat3',JSON.stringify(MAT));
 function fillMat(){const v=$('mat').value;$('mat').innerHTML=MAT.map((m,i)=>`<option value="${i}">${m.n} (${m.en})</option>`).join('');$('mat').value=v||0;}
