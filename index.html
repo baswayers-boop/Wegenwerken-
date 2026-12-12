@@ -159,9 +159,19 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
     <div class="row noprint"><button onclick="window.print()">Afdrukken</button></div>
   </div>
 
+  <div class="card" id="simcard" style="display:none">
+    <h2>Buigsimulatie – doorsnede</h2>
+    <div id="simwhy" class="note" style="margin:0 0 6px"></div>
+    <canvas id="simcv" style="width:100%;height:290px;background:#fbfcfe;border:1px solid var(--line);border-radius:8px"></canvas>
+    <div class="row noprint"><button id="simplay">Pauzeer</button>
+      <label style="display:flex;gap:6px;align-items:center">Hoek<input type="range" id="simang" min="0" max="100" value="100"></label></div>
+    <div class="note">Doorsnede van de zet: rood = rek (buitenvezel), blauw = druk (binnenvezel), streeplijn = neutrale vezel (K = r + K·t). Rek buitenvezel = t(1−K)/(r+K·t). Scheuren verschijnen als r kleiner is dan de minimale zetradius (r<sub>min,eff</sub>) uit de database. Schematisch, geen eindige-elementen-berekening.</div>
+  </div>
+
   <div class="card">
     <h2>Breukrisico per zet</h2>
     <table id="risk"></table>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="simalways">Toon buigsimulatie altijd</label>
     <div class="note">Benutting = r<sub>min,eff</sub> ÷ r, met r<sub>min</sub> uit de materiaaldatabase × factoren voor walsrichting, snijkant, temperatuur en 1,3× bij hem (≥150°). De buitenvezelrek (en A80) is informatief. &lt;75% laag, 75–100% let op, &gt;100% hoog. Richtwaarde uit database; bevestig met proefzet, zeker bij gebruikte kwaliteit en charge.</div>
   </div>
 
@@ -455,7 +465,9 @@ function riskCheck(t,r,K,m,V,air){
     return{i,rmin,rtmin:m.rm*f*hem,eps:eps*f*hem,use,lvl:use>1?'bad':use>.75?'warn':'ok',a:b.a}});
   $('risk').innerHTML='<tr><th>Zet</th><th class="n">Hoek</th><th class="n">r/t</th><th class="n">min. r/t</th><th class="n">r<sub>min,eff</sub> mm</th><th class="n">Buitenvezelrek</th><th class="n">Benutting</th><th>Niveau</th></tr>'+
    rows.map(x=>`<tr><td>Z${x.i+1}</td><td class="n">${fmt(x.a,0)}°</td><td class="n">${fmt(r/t,2)}</td><td class="n">${fmt(x.rtmin,2)}</td><td class="n">${fmt(x.rmin)}</td><td class="n">${fmt(x.eps,1)}% (A80 ${m.A||20}%)</td><td class="n">${fmt(x.use*100,0)}%</td><td><b style="color:var(--${x.lvl==='ok'?'ok':x.lvl==='warn'?'warn':'bad'})">${x.lvl==='ok'?'Laag':x.lvl==='warn'?'Let op':'Hoog'}</b></td></tr>`).join('');
-  const worst=rows.reduce((a,b)=>b.use>a.use?b:a,rows[0]);if(!worst)return;
+  const worst=rows.reduce((a,b)=>b.use>a.use?b:a,rows[0]);
+  if(!worst){SIM=null;updateSim();return}
+  SIM={t,r,K,theta:Math.max(...bends.map(b=>b.a)),rmin:worst.rmin,use:worst.use,rt:r/t,rrec:Math.max(r,worst.rmin/.75)};updateSim();
   if(worst.lvl!=='ok'){
     const rneed=worst.rmin/.75;let tip='';
     if(air){const Vn=rneed/(m.vp/100),Vs=VS.find(v=>v>=Vn);tip=Vs?` Vergroot de V-matrijs naar ≥ ${Vs} mm (r ≈ ${fmt(Vs*m.vp/100)} mm, min. been ${fmt(.7*Vs,1)} mm).`:' Vereiste radius ligt buiten het matrijzenbereik: kies zachter materiaal of ander procédé.'}
@@ -966,6 +978,71 @@ function holeCheck(t,r){
   $('addHole').onclick=()=>{holes.push({z:0,d:6,type:'r',c:15});renderHoles();calc()};
   document.addEventListener('input',e=>{const d=e.target.dataset;if(d&&d.h){const h=holes[+d.i];if(d.h==='z')h.z=+e.target.value;else if(d.h==='type')h.type=e.target.value;else h[d.h]=num(e.target.value);calc()}});
   document.addEventListener('click',e=>{if(e.target.dataset.hdel!==undefined){holes.splice(+e.target.dataset.hdel,1);renderHoles();calc()}});
+})();
+
+
+/* ===== buigsimulatie ===== */
+let SIM=null,SIMT=0,SIMPAUSE=false;
+function updateSim(){
+  const card=$('simcard');
+  if(!SIM){card.style.display='none';return}
+  const why=[];if(SIM.rt<1.5)why.push(`r/t = ${fmt(SIM.rt,2)} (< 1,5: radius ligt dicht bij de plaatdikte)`);
+  if(SIM.use>0.75)why.push(`breukrisico ${SIM.use>1?'hoog':'verhoogd'} (benutting ${fmt(SIM.use*100,0)}%)`);
+  const show=why.length>0||$('simalways').checked;
+  card.style.display=show?'block':'none';
+  $('simwhy').innerHTML=why.length?'Getoond omdat: '+why.join('; ')+'.':'Handmatig ingeschakeld.';
+}
+function simPanel(g,x0,y0,w,h,P,phiDeg,s,title,ok){
+  const {r,t,K,rmin}=P,ro=r+t,rn=r+K*t,phi=rad(phiDeg),lf=26;
+  const ox=x0+w*0.42,oy=y0+h*0.80,X=x=>ox+x*s,Y=y=>oy-y*s,NL=10,dj=t/NL;
+  const layer=j=>{const d=(j+.5)*dj,rho=ro-d,eps=(rho-rn)/rn;return{d,rho,eps}};
+  const col=e=>{const k=Math.min(Math.abs(e)/0.45,1),a=e>=0?[250,236,224]:[226,236,250],b=e>=0?[196,28,28]:[28,76,196];return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*k)).join(',')})`};
+  g.lineCap='butt';g.lineJoin='round';
+  for(let j=0;j<NL;j++){const L=layer(j),lw=dj*s+0.8;g.lineWidth=lw;
+    // linkerbeen
+    g.strokeStyle='#b9c2d0';g.beginPath();g.moveTo(X(-lf),Y(L.d));g.lineTo(X(0),Y(L.d));g.stroke();
+    // boog
+    g.strokeStyle=col(L.eps);g.beginPath();const N=Math.max(2,Math.ceil(phiDeg/3));
+    for(let i=0;i<=N;i++){const a=phi*i/N,px=L.rho*Math.sin(a),py=ro-L.rho*Math.cos(a);i?g.lineTo(X(px),Y(py)):g.moveTo(X(px),Y(py))}g.stroke();
+    // rechterbeen
+    const ex=ro*Math.sin(phi),ey=ro-ro*Math.cos(phi),ux=Math.cos(phi),uy=Math.sin(phi),nx=-Math.sin(phi),ny=Math.cos(phi);
+    g.strokeStyle='#b9c2d0';g.beginPath();g.moveTo(X(ex+nx*L.d),Y(ey+ny*L.d));g.lineTo(X(ex+nx*L.d+ux*lf),Y(ey+ny*L.d+uy*lf));g.stroke();
+  }
+  // neutrale vezel
+  g.setLineDash([3,3]);g.lineWidth=1;g.strokeStyle='#1c2430';g.beginPath();
+  for(let i=0;i<=24;i++){const a=phi*i/24,px=rn*Math.sin(a),py=ro-rn*Math.cos(a);i?g.lineTo(X(px),Y(py)):g.moveTo(X(px),Y(py))}g.stroke();g.setLineDash([]);
+  // scheuren
+  const use=rmin/r;
+  if(use>1&&phiDeg>0.55*P.theta){const dep=Math.min(.75*t,t*(.25+.35*(use-1))),grow=Math.min(1,(phiDeg-0.55*P.theta)/(0.3*P.theta+1e-9));
+    [.3,.5,.7].forEach(f=>{const a=phi*f,bx=ro*Math.sin(a),by=ro-ro*Math.cos(a),ix=-Math.sin(a),iy=Math.cos(a)*-1*-1; // naar middelpunt: (−sin a, +cos a)
+      const tx=Math.cos(a),ty=Math.sin(a),wv=.16*t,dd=dep*grow;
+      g.fillStyle='#111';g.beginPath();g.moveTo(X(bx-tx*wv),Y(by-ty*wv));g.lineTo(X(bx+tx*wv),Y(by+ty*wv));g.lineTo(X(bx-Math.sin(a)*dd),Y(by+Math.cos(a)*dd));g.closePath();g.fill()})}
+  else if(use>.75&&phiDeg>0.7*P.theta){g.fillStyle='rgba(161,92,7,.8)';[.35,.5,.65].forEach(f=>{const a=phi*f;g.beginPath();g.arc(X(ro*Math.sin(a)),Y(ro-ro*Math.cos(a))+2,1.6,0,7);g.fill()})}
+  // tekst
+  const eps=t*(1-K)/(r+K*t)*100,lvl=use>1?'bad':use>.75?'warn':'ok',c=lvl==='ok'?'#127a3e':lvl==='warn'?'#a15c07':'#b42318';
+  g.fillStyle='#1c2430';g.font='bold 12px system-ui';g.fillText(title,x0+10,y0+18);
+  g.font='12px system-ui';g.fillText(`r = ${fmt(r)} mm  ·  r/t = ${fmt(r/t,2)}  ·  min. r/t = ${fmt(rmin/t,2)}`,x0+10,y0+34);
+  g.fillText(`rek buitenvezel ≈ ${fmt(eps,1)}%  ·  benutting ${fmt(use*100,0)}%`,x0+10,y0+50);
+  g.fillStyle=c;g.font='bold 13px system-ui';g.fillText(lvl==='bad'?'SCHEURGEVAAR':lvl==='warn'?'Grensgebied – kans op scheurtjes':'Veilig',x0+10,y0+h-10);
+}
+function drawSim(time){
+  requestAnimationFrame(drawSim);
+  const cv=$('simcv');if(!SIM||$('simcard').style.display==='none'||!cv)return;
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w)return;
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const slider=+$('simang').value/100;let f;
+  if(!SIMPAUSE){const c=(time%3600)/2400;f=Math.min(1,c);$('simang').value=Math.round(f*100)}else f=slider;
+  const th=SIM.theta,phi=th*f,pw=w/2,Rmax=Math.max(SIM.r,SIM.rrec)+SIM.t,lf=26;
+  const sc=Math.min(pw*0.85/(lf+Rmax*1.5+lf*0.5),h*0.52/(Rmax+lf*0.8));
+  g.strokeStyle='#d9dee6';g.beginPath();g.moveTo(pw,0);g.lineTo(pw,h);g.stroke();
+  simPanel(g,0,0,pw,h,{r:SIM.r,t:SIM.t,K:SIM.K,rmin:SIM.rmin,theta:th},phi,sc,'Huidig');
+  simPanel(g,pw,0,pw,h,{r:SIM.rrec,t:SIM.t,K:SIM.K,rmin:SIM.rmin,theta:th},phi,sc,SIM.rrec>SIM.r+1e-6?'Aanbevolen':'Aanbevolen = huidig');
+}
+(function(){requestAnimationFrame(drawSim);
+  $('simplay').onclick=()=>{SIMPAUSE=!SIMPAUSE;$('simplay').textContent=SIMPAUSE?'Afspelen':'Pauzeer'};
+  $('simang').addEventListener('input',()=>{SIMPAUSE=true;$('simplay').textContent='Afspelen'});
+  $('simalways').addEventListener('change',updateSim);
 })();
 
 document.addEventListener('input',e=>{
