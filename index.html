@@ -125,7 +125,9 @@ svg{width:100%;height:300px;background:#fbfcfe;border:1px solid var(--line);bord
 
   <div class="card">
     <h2>Profiel</h2>
-    <table id="legs"><thead><tr><th>Been</th><th>Lengte uitwendig (mm)</th><th>Tol ± mm</th><th title="Belangrijke (kritische) maat: wordt op de tekening gemarkeerd en bepaalt de plooivolgorde/referentie">Kritisch</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="grid"><label>Maatvoering benen<select id="dmode"><option value="out">Buitenmaat (uitwendig)</option><option value="in">Binnenmaat (inwendig)</option></select></label></div>
+    <div class="note" id="dmnote" style="margin:4px 0 8px"></div>
+    <table id="legs"><thead><tr><th>Been</th><th id="legh">Lengte uitwendig (mm)</th><th>Tol ± mm</th><th title="Belangrijke (kritische) maat: wordt op de tekening gemarkeerd en bepaalt de plooivolgorde/referentie">Kritisch</th><th></th></tr></thead><tbody></tbody></table>
     <div class="row"><button id="addLeg">+ been / zet toevoegen</button></div>
     <h2 style="margin-top:14px">Zetten</h2>
     <table id="bends"><thead><tr><th>Zet</th><th>Hoek (°)</th><th>Richting</th><th>Tol ± °</th><th title="Kritische hoek: gemarkeerd op de tekening">Kritisch</th></tr></thead><tbody></tbody></table>
@@ -371,9 +373,21 @@ function applyMat(){
 }
 
 let legs=[{L:30,tol:.2},{L:50,tol:.3},{L:30,tol:.2}];
+let DMODE='out';
+const moldIsOut=()=>bends.reduce((x,b)=>x+b.a*b.dir,0)>=0; // links = profiellijn is buitenvlak
+const useOpp=(m=DMODE)=>(m==='in')===moldIsOut();
+function legOff(m=DMODE){ // verschil tussen maat op gekozen vlak en profiellijn (virtuele snijpunten)
+  if(!useOpp(m))return legs.map(()=>0);
+  const t=num($('t').value),L=legs.map(()=>100),A=bends.map(b=>b.a*b.dir),P=points(L,A),Q=offPoints(L,A,t);
+  return legs.map((_,k)=>Math.hypot(Q[k+1][0]-Q[k][0],Q[k+1][1]-Q[k][1])-100)}
+const legL=()=>{const c=legOff();return legs.map((l,i)=>l.L-c[i])};
+function setLegsFromMold(Lm){const c=legOff();legs=Lm.map((l,i)=>({L:Math.round((l+c[i])*100)/100,tol:.2}))}
+function dmInfo(){const o=useOpp();$('legh').textContent=`Lengte ${DMODE==='in'?'inwendig':'uitwendig'} (mm)`;
+  $('dmnote').textContent=`${DMODE==='in'?'Binnenmaat':'Buitenmaat'} = lengte van het been op het ${o?'tegenoverliggende vlak (profiellijn + plaatdikte)':'vlak van de profiellijn'}, tot het virtuele snijpunt met het volgende been${bends.some(b=>(b.a>0)!==(bends[0].a>0))||Math.abs(bends.reduce((x,b)=>x+b.a*b.dir,0))<1e-6?'. Bij profielen met zetten in beide richtingen: buiten = vlak van de profiellijn.':'.'}`}
 let bends=[{a:90,dir:1,tol:.5},{a:90,dir:1,tol:.5}];
 
 function renderInputs(){
+  dmInfo();
   $('legs').tBodies[0].innerHTML=legs.map((l,i)=>`<tr><td>L${i+1}</td>
    <td><input data-k="L" data-i="${i}" value="${l.L}"></td>
    <td><input data-k="ltol" data-i="${i}" value="${l.tol}" class="manonly"></td>
@@ -659,7 +673,7 @@ function calc(){
   $('ninfo').innerHTML=normTxt().lines.map(x=>'• '+x).join('<br>')+`<br>• Dikte-norm: ${curNm()}${$('ndt').value==='auto'?' (uit materiaal)':' (alleen label; % uit database)'}`;
   const t=num($('t').value),dt=num($('dt').value),r=num($('r').value),K=num($('k').value);
   const cls=$('cls').value,auto=$('src').value==='iso';
-  const L=legs.map(l=>l.L), A=bends.map(b=>b.a*b.dir);
+  const L=legL(), A=bends.map(b=>b.a*b.dir);
   const ltol=legs.map((l,i)=>auto?linTol(l.L,cls):l.tol);
   const btol=bends.map((b,i)=>auto?angTol(Math.min(legs[i].L,legs[i+1].L),cls):b.tol);
   document.querySelectorAll('.manonly').forEach(e=>e.disabled=auto);
@@ -850,7 +864,7 @@ const esc=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const TX=(x,y,t,o={})=>`<text x="${(+x).toFixed(2)}" y="${(+y).toFixed(2)}" font-size="${o.s||2.6}" text-anchor="${o.a||'start'}" fill="${o.c||'#000'}"${o.b?' font-weight="bold"':''}${o.r?` transform="rotate(${o.r} ${(+x).toFixed(2)} ${(+y).toFixed(2)})"`:''}>${esc(t)}</text>`;
 const LN=(x1,y1,x2,y2,st='#000',w=.25,d='')=>`<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${st}" stroke-width="${w}"${d?` stroke-dasharray="${d}"`:''}/>`;
 const profW=()=>num($('dw').value)||100;
-function profileGeom(){const t=num($('t').value),r=num($('r').value),K=num($('k').value),L=legs.map(l=>l.L),A=bends.map(b=>b.a*b.dir);return{t,r,K,L,A,BD:A.map(a=>bdOf(a,t,r,K))}}
+function profileGeom(){const t=num($('t').value),r=num($('r').value),K=num($('k').value),L=legL(),A=bends.map(b=>b.a*b.dir);return{t,r,K,L,A,BD:A.map(a=>bdOf(a,t,r,K))}}
 function flatPositions(g){const pos=[];let sl=0,sb=0;g.A.forEach((a,j)=>{sl+=g.L[j];pos.push(sl-sb-g.BD[j]/2);sb+=g.BD[j]});return{pos,total:g.L.reduce((x,y)=>x+y,0)-g.BD.reduce((x,y)=>x+y,0)}}
 function dimLine(x1,y1,x2,y2,txt,off,o={}){ // maatlijn evenwijdig, ofs loodrecht (scherm)
   const dx=x2-x1,dy=y2-y1,l=Math.hypot(dx,dy)||1,nx=-dy/l*off,ny=dx/l*off;
@@ -870,8 +884,9 @@ function profileView(x0,y0,w,h){
   const F=roundedFaces(g.L,g.A,g.t,g.r),loop=[...F[0],...[...F[1]].reverse()];
   let o=`<path d="${loop.map((p,i)=>(i?'L':'M')+X(p).toFixed(2)+' '+Y(p).toFixed(2)).join(' ')} Z" fill="#eef3f9" stroke="#000" stroke-width=".4"/>`;
   const S=LAST||{};
-  g.L.forEach((Lk,k)=>{const p=P[k],q=P[k+1];
-    const u=[(q[0]-p[0])/Lk,(q[1]-p[1])/Lk],n=[u[1],-u[0]],off=9+(k%2)*0;
+  const opp=useOpp();
+  g.L.forEach((Lm,k)=>{const p=(opp?Q:P)[k],q=(opp?Q:P)[k+1],Lk=Math.hypot(q[0]-p[0],q[1]-p[1]);
+    const u=[(q[0]-p[0])/Lk,(q[1]-p[1])/Lk],n=opp?[-u[1],u[0]]:[u[1],-u[0]],off=9+(k%2)*0;
     o+=dimLine(X(p)+n[0]*0,Y(p),X(q),Y(q),'',0)&&'';
     const xs1=X(p),ys1=Y(p),xs2=X(q),ys2=Y(q);
     // schermrichting: rechts van loop = (u.y,-u.x) in model → (u.y*,+u.x*) in scherm (y gespiegeld)
@@ -884,7 +899,7 @@ function profileView(x0,y0,w,h){
     const tol=S.ltol?S.ltol[k]:0.2,mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,tr=ang*Math.PI/180;
     o+=`<g data-leg="${k}">`+LN(a[0],a[1],b[0],b[1],'rgba(0,0,0,0)',5)+LN(xs1,ys1,a[0]+nsx*1.5,a[1]+nsy*1.5,'#555',.15)+LN(xs2,ys2,b[0]+nsx*1.5,b[1]+nsy*1.5,'#555',.15)+LN(a[0],a[1],b[0],b[1])
       +`<path d="M${a[0]} ${a[1]} l${dx/l*2.2-dy/l*.7} ${dy/l*2.2+dx/l*.7} M${a[0]} ${a[1]} l${dx/l*2.2+dy/l*.7} ${dy/l*2.2-dx/l*.7} M${b[0]} ${b[1]} l${-dx/l*2.2-dy/l*.7} ${-dy/l*2.2+dx/l*.7} M${b[0]} ${b[1]} l${-dx/l*2.2+dy/l*.7} ${-dy/l*2.2-dx/l*.7}" stroke="#000" stroke-width=".25" fill="none"/>`
-      +(()=>{const txt=plain?fmt(Lk,1):`${fmt(Lk,1)} ±${fmt(tol,2)}`,tx=mx+Math.sin(tr)*1.0,ty=my-Math.cos(tr)*1.0;
+      +(()=>{const txt=plain?fmt(legs[k].L,1):`${fmt(legs[k].L,1)} ±${fmt(tol,2)}`,tx=mx+Math.sin(tr)*1.0,ty=my-Math.cos(tr)*1.0;
         return (key?`<g transform="rotate(${ang} ${tx.toFixed(2)} ${ty.toFixed(2)})"><rect x="${(tx-txt.length*0.75-1.2).toFixed(2)}" y="${(ty-3.1).toFixed(2)}" width="${(txt.length*1.5+2.4).toFixed(2)}" height="4.4" rx="2.2" fill="none" stroke="#000" stroke-width=".35"/></g>`:'')+TX(tx,ty,txt,{a:'middle',r:ang,s:2.5,b:key})})()+'</g>';
   });
   g.A.forEach((a,i)=>{const v=P[i+1],u1=[P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]],u2=[P[i+2][0]-P[i+1][0],P[i+2][1]-P[i+1][1]],l1=Math.hypot(...u1),l2=Math.hypot(...u2);
@@ -896,7 +911,7 @@ function profileView(x0,y0,w,h){
     const bt=pl?`${fmt(Math.abs(a),0)}°`:`${fmt(Math.abs(a),0)}° ${dms(S.btol?S.btol[i]:0.5)}`;
     o+=`<g data-bend="${i}"><rect x="${(tx-12).toFixed(2)}" y="${(ty-4).toFixed(2)}" width="24" height="6" fill="rgba(0,0,0,0)"/>`+(bk?`<rect x="${(tx-bt.length*.62-1.2).toFixed(2)}" y="${(ty-3.2).toFixed(2)}" width="${(bt.length*1.24+2.4).toFixed(2)}" height="4.4" rx="2.2" fill="none" stroke="#000" stroke-width=".35"/>`:'')+TX(tx,ty,bt,{a:'middle',s:2.3,c:bk?'#000':'#a15c07',b:bk})+'</g>'});
   o+=TX(x0+3,y0+5,`Profiel · plaat t=${fmt(g.t,2)} · r(binnen)=${fmt(g.r,2)}`,{s:2.6,b:1});
-  o+=TX(x0+3,y0+h-2,`Maten uitwendig (profiellijn). Schaal 1:${fmt(1/sc,1)}`,{s:2.2,c:'#555'});
+  o+=TX(x0+3,y0+h-2,`Beenmaten ${DMODE==='in'?'inwendig':'uitwendig'} (virtueel snijpunt). Schaal 1:${fmt(1/sc,1)}`,{s:2.2,c:'#555'});
   return o;
 }
 function flatView(x0,y0,w,h){
@@ -1019,7 +1034,7 @@ function dl(name,mime,data){const a=document.createElement('a');a.href=URL.creat
   $('cPdf').onclick=()=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.appendChild(f);
     f.contentDocument.write('<!DOCTYPE html><html><head><style>@page{size:A4 landscape;margin:0}html,body{margin:0}svg{width:297mm;height:210mm;display:block}</style></head><body>'+buildChangeDrawing()+'</body></html>');f.contentDocument.close();
     setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),2000)},250)};
-  $('cReset').onclick=()=>{if(BASE){const r=BASE;legs=r.L.map(l=>({L:Math.round(l*100)/100,tol:.2}));bends=r.A.map(a=>({a:Math.round(Math.abs(a)*10)/10,dir:a>0?1:-1,tol:.5}));$('t').value=fmt(Math.round(r.t*100)/100,2);if(!isNaN(r.r)){$('rsrc').value='man';$('r').value=fmt(Math.round(r.r*100)/100,2)}renderInputs();renderHoles();calc()}};
+  $('cReset').onclick=()=>{if(BASE){const r=BASE;bends=r.A.map(a=>({a:Math.round(Math.abs(a)*10)/10,dir:a>0?1:-1,tol:.5}));$('t').value=fmt(Math.round(r.t*100)/100,2);setLegsFromMold(r.L);if(!isNaN(r.r)){$('rsrc').value='man';$('r').value=fmt(Math.round(r.r*100)/100,2)}renderInputs();renderHoles();calc()}};
   $('dw2').addEventListener('input',()=>{$('dw').value=$('dw2').value;calc()});
   $('dw').addEventListener('input',()=>{$('dw2').value=$('dw').value});
 })();
@@ -1142,7 +1157,8 @@ async function runSection(){
 function applySection(){
   const r=SECR;if(!r)return;
   $('t').value=fmt(Math.round(r.t*100)/100,2);
-  legs=r.L.map(l=>({L:Math.round(l*100)/100,tol:.2}));bends=r.bends.map(b=>({a:Math.round(b.a*10)/10,dir:b.dir,tol:.5}));
+  bends=r.bends.map(b=>({a:Math.round(b.a*10)/10,dir:b.dir,tol:.5}));
+  setLegsFromMold(r.L);
   if(!isNaN(r.r)){$('rsrc').value='man';$('r').value=fmt(Math.round(r.r*100)/100,2)}
   $('dw').value=String(Math.round(r.W*10)/10).replace('.',',');$('dw2').value=$('dw').value;
   delete $('k').dataset.man;$('tauto').value='1';
@@ -1348,6 +1364,7 @@ $('dwg').addEventListener('click',e=>{const n=e.target.closest('[data-leg],[data
   if(n.dataset.leg!==undefined){const l=legs[+n.dataset.leg];l.key=!l.key}else{const b=bends[+n.dataset.bend];b.key=!b.key}
   renderInputs();calc()});
 $('dgen').addEventListener('change',calc);
+$('dmode').addEventListener('change',()=>{const m=legL();DMODE=$('dmode').value;const old=legs;setLegsFromMold(m);legs.forEach((l,i)=>{l.tol=old[i].tol;if(old[i].key)l.key=true});renderInputs();calc()});
 $('addLeg').onclick=()=>{legs.push({L:20,tol:.2});bends.push({a:90,dir:1,tol:.5});renderInputs();renderHoles();calc()};
 
 fillMat();$('mat').value=0;renderCal();renderMdb();renderTables();renderInputs();$('pa').value=0;$('pb').value=3;calc();
