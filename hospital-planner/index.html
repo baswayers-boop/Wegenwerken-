@@ -883,8 +883,55 @@ function beds(){
 const ROOMTYPES=["Eenpersoonskamer","Tweepersoonskamer","Meerpersoonskamer","Isolatiekamer","IC-box"],SEXES=["Alle","Man","Vrouw"];
 const roomsOf=wid=>S.rooms.filter(r=>r.ward===wid).map(r=>(r.sex=r.sex||"Alle",r.active=r.active!==false,r.num=r.num||r.name,r));
 function syncRooms(wid){const r=roomsOf(wid).filter(x=>x.active);if(!roomsOf(wid).length)return;const w=S.wards.find(x=>x.id===wid);w.beds=Math.max(1,r.reduce((t,x)=>t+x.beds,0));w.occ=Math.min(w.beds,r.reduce((t,x)=>t+Math.min(x.occ,x.beds),0))}
+/* ---------- plattegrond ---------- */
+const CW=1000,CH=620,SN=10,snap=v=>Math.round(v/SN)*SN;
+function planOf(wid){const rs=roomsOf(wid),P=(S.plan=S.plan||{})[wid]||{pos:{},st:null,doors:null,known:null};
+  const out={pos:{...P.pos},st:P.st?P.st.map(x=>({...x})):null,doors:P.doors?P.doors.map(x=>({...x})):null,known:P.known?[...P.known]:null};
+  rs.forEach((r,k)=>{if(!out.pos[r.id])out.pos[r.id]={x:20+(k%4)*240,y:20+Math.floor(k/4)*170,w:220,h:150}});
+  if(!out.st){const rows=Math.ceil(Math.max(rs.length,1)/4);out.st=[{id:"st0",x:20,y:20+rows*170,w:320,h:90,name:"Verpleegpost"}]}
+  const known=new Set(out.known||[]);if(!out.doors)out.doors=[];
+  rs.forEach(r=>{if(!known.has(r.id)){out.doors.push({id:"d"+r.id,room:r.id,side:"bottom",pos:.5});known.add(r.id)}});out.known=[...known];return out}
+function commitPlan(wid,P){S.plan=S.plan||{};S.plan[wid]=P;save()}
+function planView(w,rs,adm){
+  const P=planOf(w.id),sel=ui.fsel||{},bedsHtml=r=>Array.from({length:r.beds},(_,i)=>`<span class="pb ${i<r.occ?"on":""}" ${adm?`data-act="bedtoggle" data-r="${r.id}" data-n="${i}" style="cursor:pointer"`:""} title="Bed ${i+1}${i<r.occ?" · bezet":" · vrij"}"></span>`).join("");
+  const doorsOf=id=>P.doors.filter(d=>d.room===id).map(d=>`<div class="pd s-${d.side} ${sel.t==="door"&&sel.id===d.id?"sel":""}" ${adm?`data-pl="door" data-id="${d.id}"`:""} style="${d.side==="top"||d.side==="bottom"?`left:${d.pos*100}%`:`top:${d.pos*100}%`}" title="Deur"></div>`).join("");
+  const room=r=>{const p=P.pos[r.id];return `<div class="pr ${r.active?"":"off"} sx-${r.sex} ${sel.t==="room"&&sel.id===r.id?"sel":""}" ${adm?`data-pl="room"`:""} data-id="${r.id}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px">
+    <div class="ph"><b>${esc(r.num)}</b><span class="mini">${r.sex==="Man"?"♂":r.sex==="Vrouw"?"♀":""} ${r.occ}/${r.beds}</span></div><div class="pbs">${bedsHtml(r)}</div><div class="mini pt">${esc(r.type)}${r.active?"":" · uit"}</div>${doorsOf(r.id)}${adm?`<span class="rz" data-pl="resize" title="Formaat"></span>`:""}</div>`};
+  const st=P.st.map(s=>`<div class="ps ${sel.t==="station"&&sel.id===s.id?"sel":""}" ${adm?`data-pl="station"`:""} data-id="${s.id}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px">🩺 <b>${esc(s.name)}</b>${adm?`<span class="rz" data-pl="resize" title="Formaat"></span>`:""}</div>`).join("");
+  const selR=sel.t==="room"?rs.find(r=>r.id===sel.id):null,selS=sel.t==="station"?P.st.find(s=>s.id===sel.id):null,selD=sel.t==="door"?P.doors.find(d=>d.id===sel.id):null;
+  return `<style>#plan{position:relative;width:${CW}px;height:${CH}px;background:repeating-linear-gradient(0deg,transparent 0 19px,var(--line) 19px 20px),repeating-linear-gradient(90deg,transparent 0 19px,var(--line) 19px 20px);border:1px solid var(--line);border-radius:10px;touch-action:none;user-select:none}
+  #plan .pr,#plan .ps{position:absolute;box-sizing:border-box;border:2px solid var(--mute);border-radius:6px;background:var(--card,#fff);padding:4px 6px;overflow:visible;${adm?"cursor:move":""}}
+  #plan .pr.sx-Man{border-color:#d49a2a}#plan .pr.sx-Vrouw{border-color:#c85a7a}#plan .pr.off{opacity:.45;border-style:dashed}
+  #plan .ps{background:var(--accent-s);border-color:var(--accent);display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px}
+  #plan .sel{box-shadow:0 0 0 3px var(--accent)}#plan .ph{display:flex;justify-content:space-between;font-size:12px}#plan .pt{position:absolute;left:6px;bottom:3px}
+  #plan .pbs{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}#plan .pb{width:20px;height:13px;border-radius:3px;border:1.5px solid var(--mute);display:inline-block;background:#fff}#plan .pb.on{background:var(--accent);border-color:var(--accent)}
+  #plan .rz{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--accent);border-radius:3px;cursor:nwse-resize}
+  #plan .pd{position:absolute;background:#8a5a2b;border-radius:2px;${adm?"cursor:grab;":""}}#plan .pd.s-top,#plan .pd.s-bottom{width:30px;height:7px;margin-left:-15px}#plan .pd.s-top{top:-5px}#plan .pd.s-bottom{bottom:-5px}
+  #plan .pd.s-left,#plan .pd.s-right{width:7px;height:30px;margin-top:-15px}#plan .pd.s-left{left:-5px}#plan .pd.s-right{right:-5px}#plan .pd.sel{background:#d4568b}</style>
+  ${adm?`<div class="tools"><button class="btn" data-act="pladdstation">+ Verpleegpost</button><button class="btn" data-act="pladddoor" ${selR?"":"disabled"}>+ Deur aan gekozen kamer</button><button class="btn" data-act="plreset">Indeling herstellen</button>
+  ${selD?`<button class="btn" data-act="pldeldoor" data-id="${selD.id}">Deur verwijderen</button>`:""}${selS?`<input data-stn="${selS.id}" value="${esc(selS.name)}" style="width:150px"><button class="btn" data-act="pldelstation" data-id="${selS.id}">Verpleegpost verwijderen</button>`:""}
+  <span class="note" style="margin:0">Sleep kamers en de verpleegpost. Sleep de blauwe hoek om het formaat te wijzigen. Sleep een deur langs de muur (of naar een andere muur). Klik op een bed om bezet/vrij te zetten.</span></div>`:""}
+  <div class="scroll"><div id="plan" data-w="${w.id}">${rs.map(room).join("")}${st}</div></div>
+  <p class="mini" style="margin-top:6px"><span class="pill p-warn" style="padding:0 6px">♂</span> mannen &nbsp;<span class="pill p-bad" style="padding:0 6px">♀</span> vrouwen &nbsp; blauw = bezet bed &nbsp; gestippeld = kamer uit &nbsp; bruine balk = deur</p>`}
+let PD=null;
+document.addEventListener("pointerdown",e=>{const el=e.target.closest("[data-pl]");if(!el)return;const cv=el.closest("#plan");if(!cv)return;
+  const kind=el.dataset.pl,box=kind==="resize"||kind==="door"?el.closest("[data-id]:not([data-pl=door])")||el.parentElement:el,wid=cv.dataset.w,P=planOf(wid);
+  const isSt=box.classList.contains("ps"),id=box.dataset.id,obj=isSt?P.st.find(s=>s.id===id):P.pos[id];
+  PD={kind,el,box,cv,wid,P,isSt,id,obj,x0:e.clientX,y0:e.clientY,o:{...(obj||{})},moved:false,did:kind==="door"?el.dataset.id:null};e.preventDefault()});
+document.addEventListener("pointermove",e=>{if(!PD)return;const dx=e.clientX-PD.x0,dy=e.clientY-PD.y0;if(!PD.moved&&Math.abs(dx)+Math.abs(dy)<4)return;PD.moved=true;
+  const {kind,box,obj,o}=PD;
+  if(kind==="room"||kind==="station"){obj.x=Math.max(0,Math.min(CW-o.w,snap(o.x+dx)));obj.y=Math.max(0,Math.min(CH-o.h,snap(o.y+dy)));box.style.left=obj.x+"px";box.style.top=obj.y+"px"}
+  else if(kind==="resize"){obj.w=Math.max(100,Math.min(CW-o.x,snap(o.w+dx)));obj.h=Math.max(80,Math.min(CH-o.y,snap(o.h+dy)));box.style.width=obj.w+"px";box.style.height=obj.h+"px"}
+  else if(kind==="door"){const d=PD.P.doors.find(x=>x.id===PD.did),r=box.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,W=r.width,H=r.height;
+    const ds={top:Math.abs(py),bottom:Math.abs(py-H),left:Math.abs(px),right:Math.abs(px-W)},side=Object.keys(ds).sort((a,b)=>ds[a]-ds[b])[0];
+    const pos=Math.max(.08,Math.min(.92,(side==="top"||side==="bottom")?px/W:py/H));d.side=side;d.pos=Math.round(pos*20)/20;
+    const de=PD.el;de.className="pd s-"+side+" sel";de.style.left=de.style.top="";if(side==="top"||side==="bottom")de.style.left=d.pos*100+"%";else de.style.top=d.pos*100+"%"}});
+document.addEventListener("pointerup",e=>{if(!PD)return;const q=PD;PD=null;
+  if(!q.moved){const t=q.kind==="resize"?(q.isSt?"station":"room"):q.kind;const id=q.kind==="door"?q.did:q.id;ui.fsel={t,id};document.querySelectorAll("#plan .sel").forEach(x=>x.classList.remove("sel"));(q.kind==="door"?q.el:q.box).classList.add("sel");return}
+  if(q.kind==="room"||q.kind==="resize"&&!q.isSt)q.P.pos[q.id]=q.obj;
+  commitPlan(q.wid,q.P);render()});
 function floor(){
-  S.rooms=S.rooms||[];const w=S.wards.find(x=>x.id===(ui.rw||S.wards[0].id))||S.wards[0],rs=roomsOf(w.id),adm=ui.floorMode!=="staff",act=rs.filter(r=>r.active);
+  S.rooms=S.rooms||[];const w=S.wards.find(x=>x.id===(ui.rw||S.wards[0].id))||S.wards[0],rs=roomsOf(w.id),adm=ui.floorMode!=="staff"&&ui.persona!=="nurse",act=rs.filter(r=>r.active);
   const bedsOf=r=>Array.from({length:r.beds},(_,i)=>`<span class="bd ${i<r.occ?"on":""}" title="Bed ${i+1}${i<r.occ?" · bezet":" · vrij"}"></span>`).join("");
   const tile=r=>`<div class="room ${r.active?"":"off"} sx-${r.sex}"><div class="rh"><b>${esc(r.num)}</b><span class="pill ${r.sex==="Man"?"p-warn":r.sex==="Vrouw"?"p-bad":"p-ok"}" style="padding:0 6px">${r.sex==="Alle"?"M/V":r.sex==="Man"?"♂ man":"♀ vrouw"}</span></div>
     <div class="mini">${r.type}${r.note?" · "+esc(r.note):""}</div><div class="bds">${bedsOf(r)}</div><div class="mini">${r.occ}/${r.beds} bezet${r.active?"":" · <b>uit</b>"}</div></div>`;
@@ -893,7 +940,7 @@ function floor(){
   <div class="tools"><span class="seg"><button class="btn ${adm?"on":""}" data-act="fmode" data-v="admin">Beheer</button><button class="btn ${adm?"":"on"}" data-act="fmode" data-v="staff">Personeelsweergave</button></span>
   <label>Afdeling <select id="rwSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===w.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
   <span class="note" style="margin:0">${rs.length} kamers (${act.length} in gebruik) · ${tot} bedden · ${oc} bezet · ${act.filter(r=>r.sex==="Man").reduce((t,r)=>t+r.beds,0)} bedden mannen · ${act.filter(r=>r.sex==="Vrouw").reduce((t,r)=>t+r.beds,0)} bedden vrouwen</span></div>
-  <div class="card"><h2>Werkvloer · ${esc(w.name)}</h2>${rs.length?`<div class="floor">${rs.map(tile).join("")}</div>`:`<p class="mini">Nog geen kamers. ${adm?"Genereer ze uit het aantal bedden of voeg ze hieronder toe.":"Vraag de beheerder om de werkvloer in te richten."}</p>`}</div>
+  <div class="card"><h2>Werkvloer · ${esc(w.name)} <span class="seg" style="margin-left:10px"><button class="btn ${ui.fview==="list"?"":"on"}" data-act="fview" data-v="plan">Plattegrond</button><button class="btn ${ui.fview==="list"?"on":""}" data-act="fview" data-v="list">Lijst</button></span></h2>${ui.fview!=="list"?planView(w,rs,adm):rs.length?`<div class="floor">${rs.map(tile).join("")}</div>`:`<p class="mini">Nog geen kamers. ${adm?"Genereer ze uit het aantal bedden of voeg ze hieronder toe.":"Vraag de beheerder om de werkvloer in te richten."}</p>`}</div>
   ${adm?`<div class="card" style="margin-top:14px"><h2>Kamers beheren</h2><div class="tools"><button class="btn" data-act="genrooms" data-id="${w.id}">Kamers genereren uit aantal bedden</button><span class="note" style="margin:0">${esc(ui.wmsg||"")} Bedden en bezetting van de afdeling volgen de kamers die <b>aan</b> staan.</span></div>
   ${rs.length?`<div class="scroll"><table><tr><th>Kamernr.</th><th>Soort</th><th class="c">Bedden</th><th class="c">Bezet</th><th>Geslacht</th><th class="c">Aan</th><th>Opmerking</th><th></th></tr>${rs.map(r=>`<tr><td><input data-rf="num" data-r="${r.id}" value="${esc(r.num)}" style="width:80px"></td>
   <td><select data-rf="type" data-r="${r.id}">${ROOMTYPES.map(t=>`<option ${r.type===t?"selected":""}>${t}</option>`).join("")}</select></td>
@@ -1104,15 +1151,18 @@ function renderIn(){
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
   bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
-  const HEAD=["dagstart","ratio","roster","requests","approvals","floor","kosten","fair","rules","more"],NURSE=["mine","team","ratio","portal","open","fair","spelregels"];
+  const HEAD=["dagstart","ratio","roster","requests","approvals","floor","kosten","fair","rules","more"],NURSE=["mine","team","floor","ratio","portal","open","fair","spelregels"];
   const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open","team","spelregels"].includes(k)&&k!=="more"||k==="more");
   if(!allowed.includes(ui.tab))ui.tab=ui.persona==="nurse"?"mine":"dagstart";
-  const lab={rules:"Regels",portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
+  const lab={rules:"Regels",floor:ui.persona==="nurse"?"Plattegrond":"Werkvloer",portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
   const shown=ui.persona==="nurse"?NURSE:HEAD,onMore=ui.persona!=="nurse"&&!HEAD.includes(ui.tab);
   document.getElementById("nav").innerHTML=shown.map(k=>{const tb=TABS.find(x=>x[0]===k);return `<button class="${k===ui.tab||(k==="more"&&onMore)?"on":""}" data-tab="${k}">${lab[k]||tb[1]}</button>`}).join("");
   document.getElementById("main").innerHTML=(onMore?`<p class="note no-print"><a data-tab="more" style="cursor:pointer;text-decoration:underline">← Instellingen</a></p>`:"")+TABS.find(t=>t[0]===ui.tab)[2]();
 }
-const norm=()=>{S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;
+function seedRooms(){S.rooms=S.rooms||[];S.wards.forEach((w,wi)=>{if(S.rooms.some(r=>r.ward===w.id))return;let left=w.beds,occ=w.occ,n=1;const sizes=[4,2,1,4,2,4];
+  while(left>0){const b=Math.min(sizes[(n-1)%sizes.length],left),o=Math.min(b,occ);S.rooms.push({id:"r"+w.id+"_"+n,ward:w.id,num:String((wi+1)*100+n),sex:b===1?"Alle":(n%3===1?"Man":n%3===2?"Vrouw":"Alle"),active:true,type:b===1?"Eenpersoonskamer":b===2?"Tweepersoonskamer":"Meerpersoonskamer",beds:b,occ:o,note:b===1&&n%4===0?"Isolatie":""});left-=b;occ-=o;n++}})}
+const norm=()=>{if(!S.roomsSeeded){S.roomsSeeded=1;seedRooms()}
+  S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;
   if(!S.codeA){S.codeA=1;Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="A"}));
     S.staff.forEach(s=>{s.allowed=(s.allowed||[]).map(x=>x==="E"?"A":x)});(S.custom||[]).forEach(c=>{c.covers=(c.covers||[]).map(x=>x==="E"?"A":x)});
     S.requests.forEach(r=>{if(r.shift==="E")r.shift="A"});(S.extBook||[]).forEach(b=>{if(b.shift==="E")b.shift="A"});
@@ -1201,6 +1251,13 @@ document.addEventListener("click",e=>{
   else if(a==="handover"){const m=Math.max(0,+document.getElementById("hoMin").value||0);ui.hoMin=m;const bs=base(),n=bs.length;S.times=S.times||{};const o=(S.times[S.model]=S.times[S.model]||{});
     bs.forEach((b,k)=>{const nx=bs[(k+1)%n];o[b.c]=[b.start,nx.start+(k===n-1?24:0)+m/60]})}
   else if(a==="timesreset"){S.times=S.times||{};delete S.times[S.model]}
+  else if(a==="fview")ui.fview=t.dataset.v
+  else if(a==="bedtoggle"){const r=S.rooms.find(x=>x.id===t.dataset.r),n=+t.dataset.n;r.occ=n<r.occ?n:n+1;syncRooms(r.ward)}
+  else if(a==="pladdstation"){const wid=ui.rw||S.wards[0].id,P=planOf(wid);P.st.push({id:"st"+Date.now(),x:20,y:Math.min(CH-90,P.st[0]?P.st[0].y+100:20),w:240,h:90,name:"Verpleegpost"});commitPlan(wid,P)}
+  else if(a==="pladddoor"){const wid=ui.rw||S.wards[0].id,P=planOf(wid);if(ui.fsel&&ui.fsel.t==="room"){const n=P.doors.filter(d=>d.room===ui.fsel.id).length;P.doors.push({id:"d"+Date.now(),room:ui.fsel.id,side:n%2?"top":"right",pos:.5});commitPlan(wid,P)}}
+  else if(a==="pldeldoor"){const wid=ui.rw||S.wards[0].id,P=planOf(wid);P.doors=P.doors.filter(d=>d.id!==t.dataset.id);ui.fsel=null;commitPlan(wid,P)}
+  else if(a==="pldelstation"){const wid=ui.rw||S.wards[0].id,P=planOf(wid);P.st=P.st.filter(s=>s.id!==t.dataset.id);if(!P.st.length)P.st=[{id:"st"+Date.now(),x:-9999,y:-9999,w:1,h:1,name:""}].slice(0,0);ui.fsel=null;commitPlan(wid,P)}
+  else if(a==="plreset"){const wid=ui.rw||S.wards[0].id;delete S.plan[wid];ui.fsel=null;save()}
   else if(a==="fmode")ui.floorMode=t.dataset.v
   else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
@@ -1242,6 +1299,7 @@ document.addEventListener("change",e=>{
   if(d.sec){ui.rep.secs[d.sec]=t.checked?1:0;return render()}
   if(d.def){S.defaults[d.def]=t.type==="checkbox"?t.checked:Math.max(0,+t.value||0);return save()}
   if(d.g){const g=S.groups.find(x=>x.id===d.id);if(d.g==="name")g.name=t.value.trim()||g.name;else g.together=t.checked;save();return render()}
+  if(d.stn){const wid=ui.rw||S.wards[0].id,P=planOf(wid),s=P.st.find(x=>x.id===d.stn);if(s){s.name=t.value.trim()||"Verpleegpost";commitPlan(wid,P)}return render()}
   if(d.simother){ui.simOther=t.checked;return render()}
   if(d.st){const h=toH(t.value);if(h==null)return render();const bs=base(),b=bs.find(x=>x.c===d.st);S.times=S.times||{};const o=(S.times[S.model]=S.times[S.model]||{});const cur=o[d.st]||[b.start,b.end];
     let st=cur[0],en=cur[1];if(d.f==="start")st=h;else en=h;if(en<=st)en+=24;if(en-st>24)en-=24
