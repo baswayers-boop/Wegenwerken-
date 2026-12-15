@@ -120,7 +120,7 @@ function demo(){
     {id:"mat",name:"Verloskunde",beds:8,occ:6,ratio:4,adm:2,dis:2}];
   const mq={icu:2,ed:1,surg:1,med:1,ped:1,mat:1};wards.forEach(w=>{w.minQual=mq[w.id];w.minGrade=3});
   const groups=[{id:"g1",name:"Team A",together:true},{id:"g2",name:"Team B",together:true},{id:"g3",name:"Team C",together:true},{id:"g4",name:"Floatpool",together:false}];
-  const defaults={maxDay:12,maxWeek:48,minRest:11,maxGap:4,noDouble:true};
+  const defaults={maxDay:12,maxWeek:48,minRest:11,minShiftGap:1,maxGap:4,noDouble:true};
   const first=["Anna","Ben","Carla","David","Elif","Farah","Giulia","Hugo","Ines","Jonas","Kim","Lena","Marco","Nadia","Omar","Petra","Quinn","Rosa","Sven","Tara","Uma","Victor","Wen","Yara","Zoe"];
   const last=["Berg","Chen","Dubois","Evans","Fischer","Garcia","Haddad","Ivanov","Jansen","Kaya","Lopez","Meyer","Novak","Okafor","Patel","Rossi","Silva","Tanaka","Visser","Weber"];
   const counts={icu:11,ed:7,surg:11,med:10,ped:4,mat:7}; // 50 nurses in total
@@ -201,7 +201,7 @@ function shiftAnchor(n){const a=ui.anchor;
 function periodLabel(){const v=viewDates(),mo=i=>new Date(i+"T00:00:00").toLocaleDateString("nl-NL",{month:"long",year:"numeric"});
   return ui.view==="day"?fmt(v[0]):ui.view==="week"?`${fmt(v[0])} – ${fmt(v[6])}`:ui.view==="month"?mo(v[0]):`${mo(v[0])} – ${mo(v[v.length-1])}`}
 const isLocked=(s,i)=>!!(S.lockAll||S.locked[s.id]||(S.lockPast&&i<todayIso));
-const RULES={rest:"Minimale rust tussen diensten",maxDay:"Max. uren per dag",week:"Max. uren per week",gap:"Max. vrije dagen achter elkaar",double:"Dubbele dienst niet toegestaan",schedule:"Afwijkend rooster (toegestane diensten / vrije dagen)"};
+const RULES={rest:"Minimale rust tussen diensten",shiftgap:"Min. vrije diensten tussen twee diensten",maxDay:"Max. uren per dag",week:"Max. uren per week",gap:"Max. vrije dagen achter elkaar",double:"Dubbele dienst niet toegestaan",schedule:"Afwijkend rooster (toegestane diensten / vrije dagen)"};
 function violations(s,dates){
   dates=dates||VD();
   const v=[],cs=dates.map(i=>code(cellCode(s,i))),w=k=>k&&k.kind==="work",lab=dayLabel;
@@ -210,6 +210,10 @@ function violations(s,dates){
     if(k.covers.some(x=>!s.allowed.includes(x)))v.push({i,r:"schedule",m:`${lab(i)}: ${k.c} niet in toegestane diensten`});
     if(s.offDays.includes(dowOf(i)))v.push({i,r:"schedule",m:`${lab(i)}: als niet beschikbaar gemarkeerd`});
     if(j<cs.length-1&&w(cs[j+1])){const rest=cs[j+1].start+24-k.end;if(rest<s.minRest)v.push({i:dates[j+1],r:"rest",m:`${lab(dates[j+1])}: slechts ${rest} u rust na ${lab(i)} (min. ${s.minRest})`})}});
+  {const bs=base().map(b=>b.c),ns=bs.length,mg=s.minShiftGap==null?1:s.minShiftGap;let prev=null;
+   cs.forEach((k,j)=>{if(!w(k))return;const cv=k.covers.map(x=>bs.indexOf(x)).filter(x=>x>=0);if(!cv.length)return;const a=j*ns+Math.min(...cv),b=j*ns+Math.max(...cv);
+    if(prev!==null&&mg>0){const gp=a-prev-1;if(gp<mg)v.push({i:dates[j],r:"shiftgap",m:`${lab(dates[j])}: slechts ${Math.max(0,gp)} vrije dienst${gp===1?"":"en"} na de vorige dienst (min. ${mg})`})}
+    prev=b})}
   dates.forEach((i,j)=>{const ot=otOf(s,i),tot=hrs(cs[j])+ot/60;if(tot>s.maxDay)v.push({i,r:"maxDay",m:`${lab(i)}: ${tot} u${ot?` (incl. ${fmtMin(ot)} overwerk)`:""} > ${s.maxDay} u/dag`})});
   new Set(dates.map(mondayOf)).forEach(m=>{let t=0;for(let n=0;n<7;n++)t+=hrs(code(cellCode(s,addDays(m,n))))+otOf(s,addDays(m,n))/60;if(t>s.maxWeek)v.push({i:null,r:"week",m:`Week van ${lab(m)}: ${t} u > ${s.maxWeek} u`})});
   let run=0,seen=false;cs.forEach((k,j)=>{if(!k){if(seen)run++}else{if(seen&&run>s.maxGap)v.push({i:dates[j-1],r:"gap",m:`${lab(dates[j-run])} – ${lab(dates[j-1])}: ${run} vrije dagen achter elkaar (max ${s.maxGap})`});run=0;if(w(k))seen=true}});
@@ -314,7 +318,7 @@ function people(){
   ${ui.editing?personForm():""}
   <div class="card"><div class="scroll"><table><tr><th>Naam</th><th>Functie</th><th>Niveau</th><th>Afdeling</th><th>Groep</th><th>E-mail</th><th>Telefoon</th><th>Grenzen</th><th class="c">Problemen</th><th></th></tr>
   ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${nl(s.role)}</td><td>N${s.grade} ${GRADES[s.grade]}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
-  <td class="mini">≤${s.maxDay} u/dag · ≤${s.maxWeek} u/week · rust ≥${s.minRest} u · vrij ≤${s.maxGap} d${s.noDouble?" · geen dubbele":""}${s.allowed.length<3?" · alleen "+s.allowed.join("/"):""}${s.offDays.length?" · vrij "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
+  <td class="mini">≤${s.maxDay} u/dag · ≤${s.maxWeek} u/week · rust ≥${s.minRest} u · ≥${s.minShiftGap==null?1:s.minShiftGap} vrije dienst(en) ertussen · vrij ≤${s.maxGap} d${s.noDouble?" · geen dubbele":""}${s.allowed.length<3?" · alleen "+s.allowed.join("/"):""}${s.offDays.length?" · vrij "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
   <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Bewerken</button></td></tr>`}).join("")}</table></div></div>
   <div class="card" style="margin-top:14px"><h2>Groepen</h2><div class="scroll"><table><tr><th>Naam</th><th class="c">Leden</th><th>Samen inroosteren</th><th></th></tr>
   ${S.groups.map(g=>`<tr><td><input data-g="name" data-id="${g.id}" value="${esc(g.name)}"></td><td class="c">${S.staff.filter(s=>s.group===g.id).length}</td>
@@ -331,7 +335,7 @@ function personForm(){
   <label>Functie<select name="role">${ROLES.map(x=>`<option value="${x}" ${s.role===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label>
   <label>Niveau<select name="grade">${Object.entries(GRADES).map(([g,l])=>`<option value="${g}" ${s.grade==g?"selected":""}>${g} · ${l}</option>`).join("")}</select></label>
   <label>Groep<select name="group"><option value="">— geen —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
-  ${n("rate","Uurtarief (€)",1)}${n("maxDay","Max. uren per dag",1)}${n("maxWeek","Max. uren per week",1)}${n("minRest","Min. rust tussen diensten (u)")}${n("maxGap","Max. vrije dagen achter elkaar")}
+  ${n("rate","Uurtarief (€)",1)}${n("maxDay","Max. uren per dag",1)}${n("maxWeek","Max. uren per week",1)}${n("minRest","Min. rust tussen diensten (u)")}${n("minShiftGap","Min. vrije diensten tussen twee diensten")}${n("maxGap","Max. vrije dagen achter elkaar")}
   <label class="wide">Regels<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> Geen dubbele diensten</label></span></label>
   <label class="wide">Toegestane diensten (afwijkend rooster)<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Dag",E:"Avond",N:"Nacht"}[c]}</label>`).join("")}</span></label>
   <label class="wide">Niet beschikbare weekdagen<span>${DAYS.map((d,i)=>`<label class="chk"><input type="checkbox" name="off" value="${i}" ${s.offDays.includes(i)?"checked":""}> ${d}</label>`).join("")}</span></label>
@@ -411,12 +415,12 @@ function warnCard(){const W=S.warn;return `<div class="card" style="margin-botto
   <p class="note">Waarschuwingen staan op het Overzicht en bij de bel bovenaan. Een personeels- of kwalificatietekort binnen 2 dagen is kritiek.</p></div>`}
 function rules(){
   const vc={};allViol().forEach(v=>vc[v.r]=(vc[v.r]||0)+1);const d=S.defaults;
-  return warnCard()+`<div class="card"><h2>Standaardgrenzen voor nieuwe personen</h2><div class="fg">
-  ${[["maxDay","Max. uren per dag"],["maxWeek","Max. uren per week"],["minRest","Min. rust tussen diensten (u)"],["maxGap","Max. vrije dagen achter elkaar"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
+  return `<p class="note" style="margin-top:0">🔧 Deze regels worden ingevuld door de hoofdverpleegkundige. Verpleegkundigen zien ze (alleen lezen) onder <b>Spelregels</b>.</p>`+warnCard()+`<div class="card"><h2>Standaardgrenzen voor nieuwe personen</h2><div class="fg">
+  ${[["maxDay","Max. uren per dag"],["maxWeek","Max. uren per week"],["minRest","Min. rust tussen diensten (u)"],["minShiftGap","Min. vrije diensten tussen twee diensten"],["maxGap","Max. vrije dagen achter elkaar"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
   <label>Dubbele diensten<span><label class="chk"><input type="checkbox" data-def="noDouble" ${d.noDouble?"checked":""}> Niet toegestaan</label></span></label></div>
-  <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Standaard toepassen op iedereen</button><span class="note" style="margin:0">Overschrijft de vier grenzen en de instelling voor dubbele diensten voor alle ${S.staff.length} personen.</span></div></div>
+  <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Standaard toepassen op iedereen</button><span class="note" style="margin:0">Overschrijft de grenzen en de instelling voor dubbele diensten voor alle ${S.staff.length} personen.</span></div></div>
   <div class="card" style="margin-top:14px"><h2>Regels die bij elk rooster worden gecontroleerd</h2><table><tr><th>Regel</th><th>Herkomst</th><th class="c">Overtredingen nu</th></tr>
-  ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Persoon: min. rust. Gebruikt begin-/eindtijden van de codes.",maxDay:"Persoon: max. uren/dag t.o.v. uren van de code.",week:"Persoon: max. uren/week.",gap:"Persoon: max. vrije dagen achter elkaar (verlofdagen tellen niet).",double:"Persoon: geen dubbele diensten + code 'dekt' meer dan één dienst.",schedule:"Persoon: toegestane diensten en niet-beschikbare weekdagen."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
+  ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Persoon: min. rust. Gebruikt begin-/eindtijden van de codes.",shiftgap:"Persoon: aantal diensten dat vrij moet blijven tussen twee diensten (1 = na een dag-dienst niet direct de avonddienst).",maxDay:"Persoon: max. uren/dag t.o.v. uren van de code.",week:"Persoon: max. uren/week.",gap:"Persoon: max. vrije dagen achter elkaar (verlofdagen tellen niet).",double:"Persoon: geen dubbele diensten + code 'dekt' meer dan één dienst.",schedule:"Persoon: toegestane diensten en niet-beschikbare weekdagen."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
   <div class="card" style="margin-top:14px"><h2>Dienst- en eigen codes</h2><div class="scroll"><table><tr><th>Code</th><th>Omschrijving</th><th>Soort</th><th>Tijd / tegoed</th><th>Uren</th><th>Dekt dienst</th><th>Regeleffect</th><th></th></tr>
   ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Werk":"Afwezigheid"}</td><td>${k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":k.credit+" u tegoed"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"geen (geen afdelingsdekking)":"–"}</td>
   <td class="mini" style="white-space:normal">${k.kind==="absence"?"Blokkeert auto-invullen; geen afdelingsdekking; "+(LEAVECODE.Holiday===k.c?"gezet door goedgekeurde vakantieverzoeken":LEAVECODE["Day off"]===k.c?"gezet door goedgekeurde verzoeken om vrije dag":"handmatig gezet"):`Telt ${hrs(k)} u mee voor dag-/weekgrenzen${k.covers.length>1?"; geldt als dubbele dienst":""}`}</td>
@@ -489,7 +493,7 @@ function reportText(){const b=document.getElementById("reportBody");return b?b.i
 
 /* ---------- import (CSV / Excel) ---------- */
 ui.imp={};
-const COLS={people:"naam, email, telefoon, functie (Nurse / Care assistant / Doctor / Support staff), niveau (1-5), afdeling, groep, max_uren_dag, max_uren_week, min_rust, max_vrij, geen_dubbel, toegestane_diensten, niet_beschikbaar (ma,di,…), notitie",
+const COLS={people:"naam, email, telefoon, functie (Nurse / Care assistant / Doctor / Support staff), niveau (1-5), afdeling, groep, max_uren_dag, max_uren_week, min_rust, min_vrije_diensten, max_vrij, geen_dubbel, toegestane_diensten, niet_beschikbaar (ma,di,…), notitie",
   requests:"persoon (naam of email), soort (vakantie / vrije dag / dienstwens / afwijkend), van, tot, wens, dienst, status, notitie"};
 function parseCSV(t){
   t=t.replace(/^﻿/,"");const first=t.split(/\r?\n/)[0]||"";
@@ -529,7 +533,7 @@ function buildPeople(rows){
     const off=pick(o,"niet_beschikbaar","unavailable_days","days_off","unavailable").split(/[,;\/ ]+/).map(x=>{x=x.toLowerCase();return DAYS.findIndex((d,k)=>d.toLowerCase()===x.slice(0,2)||DAYEN[k]===x.slice(0,3))}).filter(x=>x>=0);
     items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"telefoon","phone","telephone","tel"),role:(ROLES.find(x=>x.toLowerCase().startsWith(pick(o,"functie","role","function").toLowerCase().slice(0,3))&&pick(o,"functie","role","function"))||(ex?ex.role:"Nurse")),grade:Math.min(5,Math.max(1,+pick(o,"niveau","grade","band","level")||(ex?ex.grade:3))),wardName:pick(o,"afdeling","ward","department"),groupName:pick(o,"groep","group","team"),
       maxDay:num(pick(o,"max_uren_dag","max_hours_day","max_hours_per_day"),ex?ex.maxDay:S.defaults.maxDay),maxWeek:num(pick(o,"max_uren_week","max_hours_week","max_hours_per_week"),ex?ex.maxWeek:S.defaults.maxWeek),
-      minRest:num(pick(o,"min_rust","min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),maxGap:num(pick(o,"max_vrij","max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
+      minRest:num(pick(o,"min_rust","min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),minShiftGap:num(pick(o,"min_vrije_diensten","min_shift_gap"),ex?ex.minShiftGap:S.defaults.minShiftGap),maxGap:num(pick(o,"max_vrij","max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
       noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","E","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"notitie","note","notes","remarks")||(ex?ex.note:"")}});
   });
   return{items,errs};
@@ -745,7 +749,7 @@ function proposalsMgr(){
 function simState(s){
   const sim=ui.sim,dts=range(todayIso,addDays(todayIso,13)),mine=dts.filter(i=>cellRaw(s.id,i)&&!leaveAt(s,i));
   if(!mine.includes(sim.mine))sim.mine=mine[0]||"";
-  const cols=wardStaff(s.ward).filter(x=>x.id!==s.id&&covers(x));if(!cols.some(x=>x.id===sim.coll))sim.coll=(cols[0]||{}).id||"";
+  const same=x=>x.role===s.role&&x.grade===s.grade,all=wardStaff(s.ward).filter(x=>x.id!==s.id&&covers(x)),cols=all.filter(x=>same(x)||ui.simOther).sort((a,b)=>(same(b)-same(a))||a.name.localeCompare(b.name));ui.simOtherN=all.filter(x=>!same(x)).length;if(!cols.some(x=>x.id===sim.coll))sim.coll=(cols[0]||{}).id||"";
   const free=dts.filter(i=>i!==sim.mine&&!cellRaw(s.id,i)&&!leaveAt(s,i));if(!free.includes(sim.to))sim.to=free[0]||"";
   let ed=[];const c0=sim.mine?cellRaw(s.id,sim.mine):"";
   if(sim.mine){
@@ -758,10 +762,11 @@ function simCard(){
   const {sim,mine,cols,free,ed}=simState(s),sm=ed.length?simulate(ed):null,lbl=i=>`${DAYS[dowOf(i)]} ${dayLabel(i)} – ${cname(cellRaw(s.id,i))}`;
   const myProps=S.proposals.filter(p=>p.by===s.id);
   return `<div class="card" style="margin-top:14px"><h2>Simulatie: wil je een dienst wisselen?</h2>
-  <p class="mini">Kies wat je wilt veranderen. Je ziet meteen of het rooster daarna nog klopt (bezetting, gekwalificeerden en jouw regels). Pas als het klopt kun je het verzoek indienen.</p>
+  <p class="mini">Ruilvoorstellen organiseer je primair met collega's van hetzelfde functieniveau (functie en niveau). Kies wat je wilt veranderen. Je ziet meteen of het rooster daarna nog klopt (bezetting, gekwalificeerden en jouw regels). Pas als het klopt kun je het verzoek indienen.</p>
   ${mine.length?`<div class="form"><label>Mijn dienst<select data-sim="mine">${mine.map(i=>`<option value="${i}" ${i===sim.mine?"selected":""}>${esc(lbl(i))}</option>`).join("")}</select></label>
   <label>Wat wil je?<select data-sim="act"><option value="swap" ${sim.act==="swap"?"selected":""}>Ruilen met collega (zelfde dag)</option><option value="move" ${sim.act==="move"?"selected":""}>Verplaatsen naar andere dag</option><option value="release" ${sim.act==="release"?"selected":""}>Vrij vragen (dienst vervalt)</option></select></label>
-  ${sim.act==="swap"?`<label>Collega<select data-sim="coll">${cols.map(c=>`<option value="${c.id}" ${c.id===sim.coll?"selected":""}>${esc(c.name)} (${esc(cname(cellRaw(c.id,sim.mine)))})</option>`).join("")}</select></label>`:""}
+  ${sim.act==="swap"?`<label>Collega (zelfde functieniveau: ${nl(s.role)} ${s.grade})<select data-sim="coll">${cols.map(c=>`<option value="${c.id}" ${c.id===sim.coll?"selected":""}>${esc(c.name)}${c.role===s.role&&c.grade===s.grade?"":" · "+nl(c.role)+" "+c.grade+" (ander niveau)"} (${esc(cname(cellRaw(c.id,sim.mine)))})</option>`).join("")||"<option value=\"\">— geen collega op hetzelfde niveau —</option>"}</select></label>
+  ${ui.simOtherN?`<label class="chk"><input type="checkbox" data-simother="1" ${ui.simOther?"checked":""}> Ook collega's van een ander niveau tonen (${ui.simOtherN})</label>`:""}`:""}
   ${sim.act==="move"?`<label>Nieuwe dag<select data-sim="to">${free.map(i=>`<option value="${i}" ${i===sim.to?"selected":""}>${DAYS[dowOf(i)]} ${esc(dayLabel(i))}</option>`).join("")}</select></label>`:""}</div>
   ${sm?`<div style="margin-top:10px">${simBadge(sm)} <span class="mini">${esc(proposalText(ed))}</span>${sm.ok?"":`<ul class="alerts" style="margin-top:6px">${sm.issues.map(x=>`<li class="a-bad">${esc(x)}</li>`).join("")}</ul>`}</div>`:`<p class="mini">Geen geldige keuze mogelijk.</p>`}
   <div class="tools" style="margin:10px 0 0"><button class="btn pri" data-act="simsubmit" ${sm&&sm.ok?"":"disabled"}>Verzoek indienen</button><span class="note" style="margin:0">${esc(ui.simMsg||"Een collega moet akkoord gaan; daarna keurt de planner het goed.")}</span></div>`:`<p class="mini">Je hebt de komende 14 dagen geen diensten om te wisselen.</p>`}
@@ -902,7 +907,7 @@ function theatres(){
 
 
 /* ---------- weergave per rol ---------- */
-const MORE=[["people","Personeel","Personen, rollen, uurtarieven, import"],["overtime","Overwerk","Overwerk per persoon per 15 minuten"],["portal","Personeelsportaal","Voorbeeld van wat een collega ziet"],["external","Extern","Externe bureaus en boekingen"],["beds","Afdelingen","Bedden, bezetting, contactpersonen"],["theatres","OK's","Operatiekamers"],["rules","Regels & codes","Regels, drempels, eigen codes"],["report","Rapport","Rapport en PDF"]];
+const MORE=[["people","Personeel","Personen, rollen, uurtarieven, import"],["overtime","Overwerk","Overwerk per persoon per 15 minuten"],["portal","Personeelsportaal","Voorbeeld van wat een collega ziet"],["external","Extern","Externe bureaus en boekingen"],["beds","Afdelingen","Bedden, bezetting, contactpersonen"],["theatres","OK's","Operatiekamers"],["report","Rapport","Rapport en PDF"]];
 function moreTab(){return `<div class="grid two">${MORE.map(([k,l,d])=>`<div class="card" data-tab="${k}" style="cursor:pointer"><h2>${l}</h2><div class="mini">${d}</div></div>`).join("")}</div>`}
 const isNight=c=>c==="N",isWe=i=>dowOf(i)>=5;
 function dagstart(){
@@ -920,6 +925,50 @@ function dagstart(){
   <div class="card"><h2>Acties voor jou (${todo.reduce((t,x)=>t+x[0],0)})</h2>${todo.length?`<ul class="alerts">${todo.map(([n,l,tb])=>`<li class="a-warn"><b>${n}</b> ${l}<a data-tab="${tb}">openen</a></li>`).join("")}</ul>`:`<p class="mini">Niets openstaand. 👍</p>`}</div></div>
   <div class="card" style="margin-top:14px"><h2>Open diensten komende 7 dagen (${gp.length})</h2>${gp.length?`<table><tr><th>Afdeling</th><th>Dag</th><th>Dienst</th><th class="c">Bezet</th><th>Aanbod collega's</th></tr>${gp.slice(0,30).map(g=>{const of=S.offers.filter(o=>o.ward===g.w.id&&o.date===g.i&&o.shift===g.c&&o.status==="Aangeboden");return `<tr><td>${esc(g.w.name)}</td><td>${dayLabel(g.i)}</td><td>${g.c}</td><td class="c"><span class="pill p-bad">${g.h}/${g.n}</span></td><td>${of.map(o=>`${esc(staffName(o.staff))} <button class="btn" data-act="offeraccept" data-id="${o.id}">Inroosteren</button> <button class="x" data-act="offerdel" data-id="${o.id}">×</button>`).join("<br>")||"<span class=\"mini\">–</span>"}</td></tr>`}).join("")}</table>${gp.length>30?`<p class="mini">…en nog ${gp.length-30}</p>`:""}<div class="tools" style="margin-top:8px"><button class="btn" data-tab="roster">Naar rooster / auto-invullen</button><button class="btn" data-tab="external">Externe inzet</button></div>`:`<p class="mini">Alle diensten zijn gedekt.</p>`}</div>
   <div class="card" style="margin-top:14px"><h2>Waarschuwingen</h2><ul class="alerts">${warnList(6)||""}</ul></div>`}
+/* ---------- Google Agenda ---------- */
+const GC="Google Calendar";
+const evDay=e=>String(e.s).slice(0,10),mins=x=>{const m=String(x||"").match(/T(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
+function normEvents(p){let a=Array.isArray(p)?p:p&&(p.events||p.items||p.results)||[];if(!Array.isArray(a))a=[];
+  const g=v=>!v?"":typeof v==="string"?v:(v.dateTime||v.date||"");
+  return a.map(e=>({t:String(e.summary||e.title||"(zonder titel)"),s:g(e.start||e.startTime),e:g(e.end||e.endTime),all:!!(e.allDay||(e.start&&e.start.date&&!e.start.dateTime)||(g(e.start||e.startTime).length===10))})).filter(e=>e.s)}
+function shiftSpan(s,i){const k=code(cellCode(s,i));if(!k||k.kind!=="work")return null;return k}
+function gcalConflicts(s,i,evs){const out=[],k=shiftSpan(s,i),pk=shiftSpan(s,addDays(i,-1));
+  evs.filter(e=>evDay(e)===i).forEach(e=>{if(e.all)return;const a=mins(e.s),b=e.e?(String(e.e).slice(0,10)===i?mins(e.e):1440):a;if(a==null)return;
+    if(k&&a<Math.min(k.end,24)*60&&b>k.start*60)out.push(e);else if(pk&&pk.end>24&&a<(pk.end-24)*60)out.push(e)});return out}
+async function gcalLoad(){
+  ui.gcal=ui.gcal||{};ui.gcal.msg="Agenda ophalen…";render();
+  try{const mcp=await claude.use("mcp");if(!mcp){ui.gcal.msg="Koppelen kan alleen als je deze pagina in Claude opent (niet in een los tabblad).";return render()}
+    const from=weekIso(0),to=addDays(from,14);
+    const r=await mcp.callTool(GC,"list_events",{startTime:from+"T00:00:00",endTime:to+"T00:00:00",orderBy:"startTime",pageSize:100});
+    ui.gcal.events=normEvents(r.payload);ui.gcal.msg=ui.gcal.events.length+" afspraken opgehaald. Ze blijven alleen in deze browser en worden niet opgeslagen."}
+  catch(e){const c=e&&e.code;ui.gcal.msg=c==="server_not_connected"?"Google Agenda is niet gekoppeld aan je Claude-account (Instellingen → Connectors).":c==="needs_reauth"?"Verbinding met Google Agenda is verlopen: koppel opnieuw in Instellingen → Connectors.":c==="approval_required"||c==="consent_required"||c==="not_in_manifest"?"Toestemming nodig of geweigerd. Klik nogmaals en sta toe.":"Ophalen mislukt ("+(c||"fout")+").";}
+  render()}
+async function gcalPush(){
+  const s=S.staff.find(x=>x.id===ui.asStaff);ui.gcal=ui.gcal||{};
+  const done=JSON.parse(localStorage.getItem("hp-gcal-pushed")||"{}"),todo=range(todayIso,addDays(todayIso,13)).filter(i=>shiftSpan(s,i)&&!done[s.id+"|"+i+"|"+cellCode(s,i)]);
+  if(!todo.length){ui.gcal.msg="Alle diensten van de komende 14 dagen staan al in je agenda.";return render()}
+  try{const mcp=await claude.use("mcp");if(!mcp){ui.gcal.msg="Alleen beschikbaar als je de pagina in Claude opent.";return render()}
+    let n=0;for(const i of todo){const c=cellCode(s,i),k=code(c),e24=k.end>=24,end=e24?addDays(i,1):i,eh=k.end%24;
+      await mcp.callTool(GC,"create_event",{summary:`Dienst ${c} · ${wardName(s.ward)}`,startTime:`${i}T${pad(k.start)}:00:00`,endTime:`${end}T${pad(eh)}:00:00`,description:"Aangemaakt vanuit de Ziekenhuis Resourceplanner",useDefaultReminders:true});
+      done[s.id+"|"+i+"|"+c]=1;n++;localStorage.setItem("hp-gcal-pushed",JSON.stringify(done))}
+    ui.gcal.msg=n+" diensten toegevoegd aan je Google Agenda."}
+  catch(e){ui.gcal.msg="Toevoegen onderbroken ("+((e&&e.code)||"fout")+"). Reeds toegevoegde diensten worden niet dubbel gezet."}
+  ui.gcal.confirm=false;render()}
+async function icsDownload(){
+  const s=S.staff.find(x=>x.id===ui.asStaff),days=range(todayIso,addDays(todayIso,60)).filter(i=>shiftSpan(s,i));const z=x=>x.replace(/[-:]/g,"");
+  const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Ziekenhuis Resourceplanner//NL","CALSCALE:GREGORIAN"];
+  days.forEach(i=>{const c=cellCode(s,i),k=code(c),end=k.end>=24?addDays(i,1):i;L.push("BEGIN:VEVENT","UID:"+s.id+"-"+i+"-"+c+"@planner","DTSTAMP:"+z(todayIso)+"T000000","DTSTART:"+z(i)+"T"+pad(k.start)+"0000","DTEND:"+z(end)+"T"+pad(k.end%24)+"0000","SUMMARY:Dienst "+c+" - "+wardName(s.ward).replace(/[,;]/g," "),"END:VEVENT")});
+  L.push("END:VCALENDAR");ui.gcal=ui.gcal||{};
+  try{const dl=window.claude&&await window.claude.use("downloads");if(!dl){ui.gcal.msg="Downloaden is hier niet beschikbaar.";return render()}
+    await dl.save({filename:"mijn-diensten.ics",data:new TextEncoder().encode(L.join("\r\n")).buffer});ui.gcal.msg=days.length+" diensten opgeslagen als .ics (te importeren in elke agenda)."}
+  catch(e){ui.gcal.msg=e&&e.code==="declined"?"Opslaan geannuleerd.":"Opslaan mislukt."}
+  render()}
+function gcalCard(s){const g=ui.gcal||{},nconf=g.events?range(weekIso(0),addDays(weekIso(0),13)).reduce((t,i)=>t+gcalConflicts(s,i,g.events).length,0):0;
+  return `<div class="card" style="margin-top:14px"><h2>Agenda-koppeling</h2><p class="mini">Leg je privéagenda naast je werkrooster: afspraken uit Google Agenda verschijnen (alleen voor jou) in de kalender hierboven, met een waarschuwing als ze botsen met een dienst. Je kunt ook je diensten in je agenda zetten.</p>
+  <div class="tools"><button class="btn pri" data-act="gcalload">${g.events?"Agenda vernieuwen":"Koppel Google Agenda"}</button>
+  <button class="btn" data-act="gcalpush" ${g.confirm?"style=\"background:var(--warn-s)\"":""}>${g.confirm?"Bevestig: diensten in mijn agenda zetten":"Mijn diensten in Google Agenda zetten"}</button>
+  <button class="btn" data-act="icsdl">Download .ics</button>${g.events?`<button class="btn" data-act="gcalclear">Privéafspraken verbergen</button>`:""}</div>
+  <p class="note" style="margin-top:6px">${esc(g.msg||"")}${g.events?` ${nconf?`<b style="color:var(--bad)">${nconf} afspra${nconf>1?"ken botsen":"ak botst"} met een dienst.</b>`:"Geen botsingen met je diensten."}`:""}</p></div>`}
 function mine(){
   const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "<p>Geen personeel.</p>";
   const m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===todayIso.slice(0,7)),wk=range(weekIso(0),weekIso(6)),nx=range(todayIso,addDays(todayIso,13));
@@ -938,7 +987,9 @@ function mine(){
   ${(()=>{const mon=weekIso(0),end=addDays(mon,13),cells=range(mon,end);
    return cells.map(i=>{const out=i>end,c=cellCode(s,i),k=code(c),past=i<todayIso,m=mates(i,c);
     return `<div class="d ${dowOf(i)>=5?"we ":""}${past?"past ":""}${i===todayIso?"today ":""}${out?"out":""}"><div class="n"><b>${+i.slice(8)}</b><span>${i===todayIso?"vandaag":+i.slice(8)===1?new Date(i+"T00:00:00").toLocaleDateString("nl-NL",{month:"short"}):""}</span></div>
+    ${(()=>{const evs=(ui.gcal&&ui.gcal.events||[]).filter(e=>evDay(e)===i),cf=gcalConflicts(s,i,ui.gcal&&ui.gcal.events||[]);return evs.length?`<div class="mt" style="border-top:1px dashed var(--line);margin-top:4px;padding-top:2px;color:${cf.length?"var(--bad)":"var(--mute)"}" title="${esc(evs.map(e=>(e.all?"":String(e.s).slice(11,16)+" ")+e.t).join("\n"))}">${cf.length?"⚠ ":"✦ "}${esc(evs[0].t.slice(0,14))}${evs.length>1?" +"+(evs.length-1):""}</div>`:""})()}
     ${c?`<div style="margin-top:4px"><span class="pill" style="${cstyle(k)}">${esc(c)}</span></div><div class="mt">${k&&k.kind==="work"?pad(k.start)+"–"+pad(k.end%24)+"u":k?esc(k.label):""}${m.length?"<br>met "+m.slice(0,4).join(", ")+(m.length>4?" +"+(m.length-4):""):""}</div>`:`<div class="mt" style="margin-top:8px">vrij</div>`}</div>`}).join("")})()}</div>
+  ${gcalCard(s)}
   ${vs.length?`<p class="note">⚠ ${vs.length} regel(s) in je rooster zijn niet in orde — bespreek met je hoofdverpleegkundige.</p>`:""}
   <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="team">Team-rooster</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
 function ratio(){
@@ -962,6 +1013,13 @@ function ratio(){
    <div class="scroll"><table><tr><th>Dag</th><th class="c">Bedden bezet</th>${sh.map(b=>`<th class="c">${b.label}<div class="mini">aanwezig / nodig · pat./vpk</div></th>`).join("")}</tr>
    ${days.map((d,k)=>{const o=occAt(w,d);return `<tr><td>${dayLabel(addDays(todayIso,d))}</td><td class="c"><span class="pill p-${tone(pct(o,w.beds))}">${o}/${w.beds} · ${pct(o,w.beds)}%</span></td>${cs[k].map(x=>`<td class="c"><span class="pill p-${col(x)==="info"?"ok":col(x)}" title="${x.gap>0?"Tekort van "+x.gap:x.gap<0?"Overschot van "+(-x.gap):"Precies genoeg"}">${x.h}/${x.n}</span> <span class="mini">${x.r.toFixed(1)} ${x.r>x.tr?"⚠":""}</span>${x.gap>0?` <b style="color:var(--bad)">−${x.gap}</b>`:x.gap<0?` <span class="mini">+${-x.gap}</span>`:""}</td>`).join("")}</tr>`}).join("")}</table></div></div>`).join("")}
   <p class="note">Nodig = bezette bedden ÷ norm (patiënten per verpleegkundige), naar boven afgerond, minimaal 1. Pat./vpk = patiënten per aanwezige verpleegkundige; ⚠ = boven de norm (${worst&&worst.m>0?"grootste tekort: "+esc(worst.w.name):"geen tekorten"}). Bedden en bezetting stel je in bij <a data-tab="floor" style="cursor:pointer;text-decoration:underline">Werkvloer</a> en Afdelingen.</p>`}
+function spelregels(){
+  const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "";const d=S.defaults;
+  const row=(l,v,u)=>`<tr><td>${l}</td><td class="c"><b>${v}</b> ${u}</td></tr>`;
+  return `<div class="card"><h2>Spelregels voor jouw rooster</h2><p class="mini">Deze regels worden ingesteld door de hoofdverpleegkundige. Het rooster houdt hier automatisch rekening mee.</p>
+  <table><tr><th>Regel</th><th class="c">Voor jou</th></tr>
+  ${row("Max. uren per dag",s.maxDay,"u")}${row("Max. uren per week",s.maxWeek,"u")}${row("Min. rust tussen twee diensten",s.minRest,"u")}${row("Min. vrije diensten tussen twee diensten",s.minShiftGap==null?1:s.minShiftGap,"dienst(en)")}${row("Max. vrije dagen achter elkaar",s.maxGap,"dagen")}${row("Dubbele diensten",s.noDouble?"niet toegestaan":"toegestaan","")}${row("Toegestane diensten",s.allowed.join(", "),"")}${row("Niet beschikbaar op",s.offDays.map(x=>DAYS[x]).join(", ")||"–","")}</table>
+  <p class="note">Wil je iets laten aanpassen, zoals een afwijkend rooster of vaste vrije dagen? Dien een verzoek in bij <a data-tab="portal" style="cursor:pointer;text-decoration:underline">Ruilen & wensen</a>.</p></div>`}
 function team(){
   const me=S.staff.find(x=>x.id===ui.asStaff);if(!me)return "";const w=S.wards.find(x=>x.id===me.ward)||S.wards[0];
   const span=ui.tSpan||14,off=ui.tOff||0,from=addDays(weekIso(0),off*7),days=range(from,addDays(from,span-1));
@@ -997,8 +1055,9 @@ function fairness(){
   :`<div class="scroll"><table><tr><th>Naam</th><th>Afdeling</th><th class="c">Nachten</th><th class="c">Avonden</th><th class="c">Weekenddiensten</th><th class="c">Uren</th><th class="c">Overwerk</th></tr>
    ${rowsH.map(x=>`<tr><td>${esc(x.s.name)}</td><td>${esc(wardName(x.s.ward))}</td><td class="c"><span class="pill p-${tone(x.n,a.n)}">${x.n}</span></td><td class="c"><span class="pill p-${tone(x.e,a.e)}">${x.e}</span></td><td class="c"><span class="pill p-${tone(x.we,a.we)}">${x.we}</span></td><td class="c">${x.h}</td><td class="c">${x.ot?fmtMin(x.ot):"–"}</td></tr>`).join("")}
    <tr><td><b>Gemiddelde</b></td><td></td><td class="c">${a.n.toFixed(1)}</td><td class="c">${a.e.toFixed(1)}</td><td class="c">${a.we.toFixed(1)}</td><td class="c">${Math.round(a.h)}</td><td></td></tr></table></div>`}</div>`}
-const TABS=[["ratio","Bezetting & ratio",ratio],["team","Team-rooster",team],["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
+const TABS=[["spelregels","Spelregels",spelregels],["ratio","Bezetting & ratio",ratio],["team","Team-rooster",team],["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
+  norm();
   ui.persona=ui.persona||(localStorage.getItem("hp-persona")||"head");const NU=ui.persona==="nurse";
   if(!S.staff.some(s=>s.id===ui.asStaff))ui.asStaff=(S.staff[0]||{}).id;
   document.getElementById("personaSel").value=ui.persona;document.getElementById("whoLbl").style.display=NU?"":"none";document.getElementById("fwLbl").style.display=NU?"none":"";
@@ -1021,15 +1080,15 @@ function renderIn(){
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
   bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
-  const HEAD=["dagstart","ratio","roster","requests","approvals","floor","kosten","fair","more"],NURSE=["mine","team","ratio","portal","open","fair"];
-  const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open","team"].includes(k)&&k!=="more"||k==="more");
+  const HEAD=["dagstart","ratio","roster","requests","approvals","floor","kosten","fair","rules","more"],NURSE=["mine","team","ratio","portal","open","fair","spelregels"];
+  const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open","team","spelregels"].includes(k)&&k!=="more"||k==="more");
   if(!allowed.includes(ui.tab))ui.tab=ui.persona==="nurse"?"mine":"dagstart";
-  const lab={portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
+  const lab={rules:"Regels",portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
   const shown=ui.persona==="nurse"?NURSE:HEAD,onMore=ui.persona!=="nurse"&&!HEAD.includes(ui.tab);
   document.getElementById("nav").innerHTML=shown.map(k=>{const tb=TABS.find(x=>x[0]===k);return `<button class="${k===ui.tab||(k==="more"&&onMore)?"on":""}" data-tab="${k}">${lab[k]||tb[1]}</button>`}).join("");
   document.getElementById("main").innerHTML=(onMore?`<p class="note no-print"><a data-tab="more" style="cursor:pointer;text-decoration:underline">← Instellingen</a></p>`:"")+TABS.find(t=>t[0]===ui.tab)[2]();
 }
-const norm=()=>S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={}});
+const norm=()=>{S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={};if(s.minShiftGap==null)s.minShiftGap=S.defaults.minShiftGap})};
 document.addEventListener("click",e=>{
   const old=document.getElementById("cmenu");if(old&&!e.target.closest("#cmenu"))old.remove();
   const t=e.target.closest("[data-tab],[data-act],#reset,#bell,.rc[data-s]");if(!t)return;
@@ -1106,6 +1165,10 @@ document.addEventListener("click",e=>{
   else if(a==="tspan")ui.tSpan=+t.dataset.n
   else if(a==="toff"){const n=+t.dataset.n;ui.tOff=n?(ui.tOff||0)+n*Math.max(1,(ui.tSpan||14)/7):0}
   else if(a==="radj")ui.rAdj=+t.dataset.n
+  else if(a==="gcalload"){gcalLoad();return}
+  else if(a==="gcalpush"){ui.gcal=ui.gcal||{};if(!ui.gcal.confirm){ui.gcal.confirm=true;ui.gcal.msg="Dit maakt echte afspraken aan in je Google Agenda (alleen jouw diensten van de komende 14 dagen). Klik nogmaals om te bevestigen."}else{gcalPush();return}}
+  else if(a==="icsdl"){icsDownload();return}
+  else if(a==="gcalclear"){ui.gcal.events=null;ui.gcal.msg=""}
   else if(a==="fmode")ui.floorMode=t.dataset.v
   else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
@@ -1147,13 +1210,14 @@ document.addEventListener("change",e=>{
   if(d.sec){ui.rep.secs[d.sec]=t.checked?1:0;return render()}
   if(d.def){S.defaults[d.def]=t.type==="checkbox"?t.checked:Math.max(0,+t.value||0);return save()}
   if(d.g){const g=S.groups.find(x=>x.id===d.id);if(d.g==="name")g.name=t.value.trim()||g.name;else g.together=t.checked;save();return render()}
+  if(d.simother){ui.simOther=t.checked;return render()}
   if(d.rf){const r=S.rooms.find(x=>x.id===d.r);if(d.rf==="beds")r.beds=Math.max(1,+t.value||1);else if(d.rf==="occ")r.occ=Math.max(0,+t.value||0);else if(d.rf==="active")r.active=t.checked;else r[d.rf]=t.value;r.occ=Math.min(r.occ,r.beds);syncRooms(r.ward);save();return render()}
   if(t.id==="rwSel"){ui.rw=t.value;return render()}
   if(d.f){const w=S.wards.find(x=>x.id===d.w);if(d.f==="name"){w.name=t.value.trim()||w.name;save();return render()}w[d.f]=Math.max(0,+t.value||0);if(w.occ>w.beds)w.occ=w.beds;save();render()}
 });
 document.addEventListener("submit",e=>{
   e.preventDefault();const f=new FormData(e.target),id=e.target.id,num=k=>Math.max(0,+f.get(k)||0);
-  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),role:f.get("role"),grade:+f.get("grade")||3,rate:Math.max(1,+f.get("rate")||defRate({role:f.get("role"),grade:+f.get("grade")||3})),maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
+  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),role:f.get("role"),grade:+f.get("grade")||3,rate:Math.max(1,+f.get("rate")||defRate({role:f.get("role"),grade:+f.get("grade")||3})),maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),minShiftGap:num("minShiftGap"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
     if(ui.editing==="new")S.staff.push({id:"s"+Date.now(),...o});else Object.assign(S.staff.find(s=>s.id===ui.editing),o);ui.editing=null;norm()}
   if(id==="addRoom"){const wid=f.get("ward");S.rooms.push({id:"r"+Date.now(),ward:wid,num:f.get("num").trim(),sex:f.get("sex"),active:true,type:f.get("type"),beds:Math.min(12,Math.max(1,num("beds"))),occ:0,note:""});syncRooms(wid)}
   if(id==="addWard")S.wards.push({id:"w"+Date.now(),name:f.get("name").trim(),beds:Math.max(1,num("beds")),occ:0,ratio:Math.max(1,num("ratio")),adm:1,dis:1,minQual:1,minGrade:3});
