@@ -81,6 +81,7 @@ nav button{padding:6px 10px}
 <header class="no-print">
   <h1>Ziekenhuis Resourceplanner<small id="sub"></small></h1>
   <nav id="nav"></nav>
+  <label style="font-size:12px;color:var(--mute)">Alleen afdeling <select id="fwSel"></select></label>
   <label style="font-size:12px;color:var(--mute)">Dienstmodel <select id="modelSel"><option value="3">3 diensten / dag (8 u)</option><option value="2">2 diensten / dag (12 u)</option></select></label>
   <button class="btn" id="bell" title="Waarschuwingen"></button>
   <button class="btn" id="reset" title="Demodata terugzetten">Demodata herstellen</button>
@@ -899,6 +900,18 @@ function theatres(){
 
 const TABS=[["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
+  const fw=ui.fw&&S.wards.some(w=>w.id===ui.fw)?ui.fw:"";ui.fw=fw;
+  const fs=document.getElementById("fwSel");fs.innerHTML=`<option value="">Alle afdelingen</option>`+S.wards.map(w=>`<option value="${w.id}" ${w.id===fw?"selected":""}>${esc(w.name)}</option>`).join("");
+  if(!fw)return renderIn();
+  const bak={wards:S.wards,staff:S.staff,requests:S.requests,approvals:S.approvals,extBook:S.extBook,rooms:S.rooms,contacts:S.contacts,proposals:S.proposals};
+  ui.ward=ui.rw=ui.cw=ui.ow=ui.pw=ui.rep&&(ui.rep.ward=fw)||fw;
+  try{const ids=new Set(S.staff.filter(s=>s.ward===fw).map(s=>s.id));
+    S.wards=S.wards.filter(w=>w.id===fw);S.staff=S.staff.filter(s=>ids.has(s.id));S.requests=S.requests.filter(r=>ids.has(r.staff));S.approvals=S.approvals.filter(a=>ids.has(a.staff));
+    S.extBook=S.extBook.filter(b=>b.ward===fw);S.rooms=(S.rooms||[]).filter(r=>r.ward===fw);S.contacts=(S.contacts||[]).filter(c=>c.ward===fw);S.proposals=(S.proposals||[]).filter(p=>(p.edits||[]).some(e=>ids.has(e.s)));
+    if(!ids.has(ui.asStaff))ui.asStaff=[...ids][0];
+    renderIn()}finally{Object.assign(S,bak)}
+}
+function renderIn(){
   document.getElementById("sub").textContent=`Week van ${fmt(weekIso(0))} · demodata, opgeslagen in deze browser`;
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
@@ -1001,6 +1014,7 @@ document.addEventListener("change",e=>{
   const t=e.target,d=t.dataset;
   if(d.imp){const f=t.files[0];if(!f)return;const k=d.imp;
     readFile(f).then(rows=>{ui.imp[k]=Object.assign({name:f.name},k==="people"?buildPeople(rows):buildRequests(rows));render()}).catch(x=>{ui.imp[k]={name:f.name,err:"Bestand kon niet gelezen worden: "+x.message,items:[],errs:[]};render()});return}
+  if(t.id==="fwSel"){ui.fw=t.value;if(t.value)ui.ward=t.value;return render()}
   if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="D"}));save();return render()}
   const ui2={cw:"cw",wardSel:"ward",groupSel:"group",roleSel:"role",pr:"pr",ow:"ow",otDay:"otDay",afSel:"af",asSel:"asStaff",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
   if(ui2){ui[ui2]=ui2==="day"?+t.value:t.value;return render()}
