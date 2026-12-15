@@ -693,6 +693,7 @@ function portalBase(){
   <h2 style="margin-top:12px">Mijn overwerk deze maand</h2><p>${fmtMin(otIn(s,md))} <span class="mini">(limiet ${S.warn.otMonthH} u)</span></p>
   <h2>Verlof of wens aanvragen</h2><form class="form" id="portalReq"><label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
   <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label><label>Notitie<input name="note"></label><button class="btn pri">Versturen</button></form>
+  <p class="mini" style="margin:4px 0 0">Je verzoek gaat naar ${esc(headName(s.ward))} (hoofdverpleegkundige ${esc(wardName(s.ward))}). <b>Let op:</b> in deze demo staan alle gegevens alleen in deze browser, dus de hoofdverpleegkundige ziet je verzoek alleen als zij dezelfde browser gebruikt.</p>
   <h2 style="margin-top:12px">Mijn verzoeken</h2>${myReq.map(r=>`<div class="mini">${nl(r.type)} ${fmt(r.from)} – ${fmt(r.to)} · <b>${nl(r.status)}</b> ${esc(r.note)}${r.reply?`<div>📝 Reactie planner: ${esc(r.reply)}</div>`:""}</div>`).join("")||`<p class="mini">–</p>`}</div></div>`}
 
 /* ---------- external resources ---------- */
