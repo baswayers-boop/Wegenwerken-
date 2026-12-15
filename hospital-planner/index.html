@@ -69,6 +69,12 @@ input[type=number]{width:64px}textarea{font:inherit;padding:6px 8px;border:1px s
 #cmenu{position:fixed;z-index:50;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px #0003;padding:4px;display:grid;grid-template-columns:repeat(3,1fr);gap:3px;max-width:230px}
 #cmenu button{border:0;border-radius:5px;padding:5px 6px;cursor:pointer;font:inherit;font-weight:600;background:transparent;color:var(--ink)}#cmenu button:hover{outline:2px solid var(--accent)}
 @media print{.rwrap{max-height:none}}
+.rc.ot{position:relative}.rc.ot::after{content:"";position:absolute;right:2px;top:2px;width:5px;height:5px;border-radius:50%;background:var(--bad)}
+.cv.ex{box-shadow:inset 0 -2px var(--accent)}
+nav button{padding:6px 10px}
+.sev{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}.sev.critical{background:var(--bad)}.sev.warning{background:var(--warn)}.sev.info{background:var(--accent)}
+.alerts li a{cursor:pointer;text-decoration:underline;color:var(--accent);margin-left:6px}
+.pm{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;width:26px;height:26px;cursor:pointer;font:inherit;font-weight:700}.pm:hover{border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -76,6 +82,7 @@ input[type=number]{width:64px}textarea{font:inherit;padding:6px 8px;border:1px s
   <h1>Hospital Resource Planner<small id="sub"></small></h1>
   <nav id="nav"></nav>
   <label style="font-size:12px;color:var(--mute)">Shift model <select id="modelSel"><option value="3">3 shifts / day (8 h)</option><option value="2">2 shifts / day (12 h)</option></select></label>
+  <button class="btn" id="bell" title="Warnings"></button>
   <button class="btn" id="reset" title="Restore demo data">Reset demo data</button>
 </header>
 <main id="main"></main>
@@ -108,6 +115,7 @@ function demo(){
     {id:"med",name:"General Medicine",beds:16,occ:12,ratio:6,adm:4,dis:3},
     {id:"ped",name:"Paediatrics",beds:8,occ:5,ratio:5,adm:2,dis:2},
     {id:"mat",name:"Maternity",beds:8,occ:6,ratio:4,adm:2,dis:2}];
+  const mq={icu:2,ed:1,surg:1,med:1,ped:1,mat:1};wards.forEach(w=>{w.minQual=mq[w.id];w.minGrade=3});
   const groups=[{id:"g1",name:"Team A",together:true},{id:"g2",name:"Team B",together:true},{id:"g3",name:"Team C",together:true},{id:"g4",name:"Float pool",together:false}];
   const defaults={maxDay:12,maxWeek:48,minRest:11,maxGap:4,noDouble:true};
   const first=["Anna","Ben","Carla","David","Elif","Farah","Giulia","Hugo","Ines","Jonas","Kim","Lena","Marco","Nadia","Omar","Petra","Quinn","Rosa","Sven","Tara","Uma","Victor","Wen","Yara","Zoe"];
@@ -116,7 +124,9 @@ function demo(){
   const staff=[],roster={};let n=0;
   wards.forEach(w=>{for(let i=0;i<counts[w.id];i++){
     const id="s"+n,f=first[n%first.length],l=last[(n*7)%last.length];
-    staff.push({id,name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","E","N"],offDays:[],note:""});
+    const role=[14,15].includes(n)?"Doctor":[30,31].includes(n)?"Support staff":n%6===5?"Care assistant":"Nurse";
+    const grade=role==="Doctor"?(n===14?4:5):role==="Support staff"?(n===30?2:3):role==="Care assistant"?(n%12===5?1:2):[3,3,4,2,3,4,3,4][n%8];
+    staff.push({id,role,grade,name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","E","N"],offDays:[],note:""});
     roster[id]={};n++;}});
   Object.assign(staff[3],{allowed:["D"],offDays:[5,6],note:"Days only, no weekends"});
   Object.assign(staff[7],{maxDay:8,maxWeek:30,note:"Part-time (max 30 h/week)"});
@@ -145,10 +155,18 @@ function demo(){
     {id:"c5",or:2,day:0,start:540,dur:240,label:"CABG",surgeon:"Dr. Chen"},{id:"c6",or:3,day:0,start:480,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
     {id:"c7",or:3,day:0,start:570,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},{id:"c8",or:0,day:1,start:480,dur:200,label:"Spinal fusion",surgeon:"Dr. Meyer"},
     {id:"c9",or:2,day:1,start:480,dur:120,label:"Appendectomy",surgeon:"Dr. Novak"}];
-  return{model:3,locked:{},lockAll:false,lockPast:false,wards,groups,defaults,staff,roster,requests,custom,seasons,cases,ors:["OR 1","OR 2","OR 3 (Cardiac)","OR 4 (Day surgery)"]};
+  const overtime={s0:{[weekIso(0)]:45,[weekIso(1)]:30},s1:{[weekIso(1)]:90},s2:{[weekIso(0)]:15}};
+  const approvals=[
+    {id:"a1",staff:"s0",kind:"Roster",title:"Roster (earlier draft)",detail:"Shifts for the coming weeks.",status:"Sent",sent:addDays(todayIso,-5),answered:"",comment:""},
+    {id:"a2",staff:"s1",kind:"Overtime",title:"Overtime 1h30",detail:"Extra time on "+fmt(weekIso(1)),status:"Approved",sent:addDays(todayIso,-3),answered:addDays(todayIso,-2),comment:"OK"},
+    {id:"a3",staff:"s2",kind:"Roster",title:"Roster (earlier draft)",detail:"Shifts for the coming weeks.",status:"Declined",sent:addDays(todayIso,-4),answered:addDays(todayIso,-3),comment:"Cannot do Saturday nights"}];
+  const agencies=[{id:"ag1",name:"CarePlus Agency",email:"bookings@careplus.example.org",rate:38},{id:"ag2",name:"MediFlex Staffing",email:"desk@mediflex.example.org",rate:44}];
+  const extBook=[{id:"x1",ward:"surg",date:addDays(todayIso,9),shift:"N",count:1,qual:0,agency:"ag1",status:"Requested"}];
+  const warn={occWarn:85,occCrit:95,otMonthH:10,lookahead:7,pendingDays:3};
+  return{model:3,overtime,approvals,agencies,extBook,warn,locked:{},lockAll:false,lockPast:false,wards,groups,defaults,staff,roster,requests,custom,seasons,cases,ors:["OR 1","OR 2","OR 3 (Cardiac)","OR 4 (Day surgery)"]};
 }
 let S;try{S=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem("hospital-planner-v3"))}catch(e){}
-const ui={view:"week",anchor:weekIso(0),msg:"",drag:null,tab:"overview",ward:"icu",group:"",day:0,season:"z1",pw:"",pg:"",pq:"",editing:null,rs:"",
+const ui={role:"",pr:"",ow:"",otDay:todayIso,af:"",asStaff:"s0",view:"week",anchor:weekIso(0),msg:"",drag:null,tab:"overview",ward:"icu",group:"",day:0,season:"z1",pw:"",pg:"",pq:"",editing:null,rs:"",
   rep:{ward:"",group:"",secs:{kpi:1,period:1,wards:1,staff:1,leave:1,seasons:1,viol:1}}};
 const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
@@ -182,12 +200,12 @@ function violations(s,dates){
   dates=dates||VD();
   const v=[],cs=dates.map(i=>code(cellCode(s,i))),w=k=>k&&k.kind==="work",lab=dayLabel;
   cs.forEach((k,j)=>{if(!w(k))return;const i=dates[j];
-    if(hrs(k)>s.maxDay)v.push({i,r:"maxDay",m:`${lab(i)}: ${hrs(k)} h > ${s.maxDay} h/day`});
     if(s.noDouble&&k.covers.length>1)v.push({i,r:"double",m:`${lab(i)}: double shift (${k.c})`});
     if(k.covers.some(x=>!s.allowed.includes(x)))v.push({i,r:"schedule",m:`${lab(i)}: ${k.c} not in allowed shifts`});
     if(s.offDays.includes(dowOf(i)))v.push({i,r:"schedule",m:`${lab(i)}: marked unavailable`});
     if(j<cs.length-1&&w(cs[j+1])){const rest=cs[j+1].start+24-k.end;if(rest<s.minRest)v.push({i:dates[j+1],r:"rest",m:`${lab(dates[j+1])}: only ${rest} h rest after ${lab(i)} (min ${s.minRest})`})}});
-  new Set(dates.map(mondayOf)).forEach(m=>{let t=0;for(let n=0;n<7;n++)t+=hrs(code(cellCode(s,addDays(m,n))));if(t>s.maxWeek)v.push({i:null,r:"week",m:`Week of ${lab(m)}: ${t} h > ${s.maxWeek} h`})});
+  dates.forEach((i,j)=>{const ot=otOf(s,i),tot=hrs(cs[j])+ot/60;if(tot>s.maxDay)v.push({i,r:"maxDay",m:`${lab(i)}: ${tot} h${ot?` (incl. ${fmtMin(ot)} overtime)`:""} > ${s.maxDay} h/day`})});
+  new Set(dates.map(mondayOf)).forEach(m=>{let t=0;for(let n=0;n<7;n++)t+=hrs(code(cellCode(s,addDays(m,n))))+otOf(s,addDays(m,n))/60;if(t>s.maxWeek)v.push({i:null,r:"week",m:`Week of ${lab(m)}: ${t} h > ${s.maxWeek} h`})});
   let run=0,seen=false;cs.forEach((k,j)=>{if(!k){if(seen)run++}else{if(seen&&run>s.maxGap)v.push({i:dates[j-1],r:"gap",m:`${lab(dates[j-run])} – ${lab(dates[j-1])}: ${run} days off in a row (max ${s.maxGap})`});run=0;if(w(k))seen=true}});
   return v;
 }
@@ -196,7 +214,19 @@ const hoursIn=(s,dates)=>dates.reduce((t,i)=>t+hrs(code(cellCode(s,i))),0);
 /* ---------- staffing maths ---------- */
 const need=(w,sh)=>Math.max(1,Math.ceil(w.occ/(sh==="N"?w.ratio*1.5:w.ratio)));
 const wardStaff=id=>S.staff.filter(s=>s.ward===id);
-const have=(w,i,sh)=>wardStaff(w.id).filter(s=>{const k=code(cellCode(s,i));return k&&k.kind==="work"&&k.covers.includes(sh)}).length;
+const ROLES=["Nurse","Care assistant","Doctor","Support staff"],ROLEAB={"Nurse":"RN","Care assistant":"CA","Doctor":"Dr","Support staff":"SP"};
+const GRADES={1:"Trainee",2:"Junior",3:"Qualified",4:"Senior",5:"Lead"};
+const covers=s=>s.role==="Nurse"||s.role==="Care assistant";
+const isQual=(s,w)=>s.role==="Nurse"&&s.grade>=w.minGrade;
+const coverStaff=id=>wardStaff(id).filter(covers);
+const extN=(w,i,sh,key)=>S.extBook.filter(b=>b.ward===w.id&&b.date===i&&b.shift===sh&&b.status==="Confirmed").reduce((t,b)=>t+(+b[key]||0),0);
+const working=(s,i,sh)=>{const k=code(cellCode(s,i));return k&&k.kind==="work"&&k.covers.includes(sh)};
+const have=(w,i,sh)=>coverStaff(w.id).filter(s=>working(s,i,sh)).length+extN(w,i,sh,"count");
+const haveQ=(w,i,sh)=>coverStaff(w.id).filter(s=>isQual(s,w)&&working(s,i,sh)).length+extN(w,i,sh,"qual");
+const qgaps=(w,dates)=>{const g=[];(dates||VD()).filter(i=>i>=todayIso).forEach(i=>base().forEach(({c})=>{const q=haveQ(w,i,c);if(q<(w.minQual||0))g.push({i,c,q,n:w.minQual})}));return g};
+const otOf=(s,i)=>((S.overtime[s.id]||{})[i])||0;
+const otIn=(s,dates)=>dates.reduce((t,i)=>t+otOf(s,i),0);
+const fmtMin=m=>`${Math.floor(m/60)}h${pad(m%60)}`;
 const gaps=(w,dates)=>{const g=[];(dates||VD()).filter(i=>i>=todayIso).forEach(i=>base().forEach(({c})=>{const h=have(w,i,c),n=need(w,c);if(h<n)g.push({i,c,h,n})}));return g};
 const proj=(w,d)=>Math.max(0,Math.min(w.beds,w.occ+d*(w.adm-w.dis)));
 const pct=(a,b)=>b?Math.round(100*a/b):0;
@@ -209,22 +239,26 @@ const allViol=()=>S.staff.flatMap(s=>violations(s).map(x=>({...x,s})));
 
 function autofill(wid,dates){
   dates=dates||viewDates();
-  const w=S.wards.find(x=>x.id===wid),st=wardStaff(wid).filter(s=>!S.locked[s.id]&&!S.lockAll);
+  const w=S.wards.find(x=>x.id===wid),st=coverStaff(wid).filter(s=>!S.locked[s.id]&&!S.lockAll);
   dates.forEach(i=>{if(S.lockPast&&i<todayIso)return;base().forEach(({c})=>{
-    let h=have(w,i,c);const n=need(w,c);if(h>=n)return;
+    let h=have(w,i,c),q=haveQ(w,i,c);const n=need(w,c),mq=w.minQual||0;if(h>=n&&q>=mq)return;
     const wish=s=>S.requests.some(r=>r.staff===s.id&&r.type==="Shift wish"&&r.status==="Approved"&&r.shift===c&&r.from<=i&&i<=r.to);
     const together=s=>{const g=S.groups.find(x=>x.id===s.group);return g&&g.together&&S.staff.some(o=>o!==s&&o.group===s.group&&(()=>{const k=code(cellCode(o,i));return k&&k.kind==="work"&&k.covers.includes(c)})())};
     const wk=range(mondayOf(i),addDays(mondayOf(i),6)),win=range(addDays(mondayOf(i),-7),addDays(mondayOf(i),13));
-    const cand=st.filter(s=>!cellCode(s,i)).map(s=>({s,sc:hoursIn(s,wk)-(wish(s)?60:0)-(together(s)?30:0)})).sort((a,b)=>a.sc-b.sc);
-    for(const {s} of cand){if(h>=n)break;const nv=()=>violations(s,win).filter(v=>v.r!=="gap").length,before=nv();(S.roster[s.id]||(S.roster[s.id]={}))[i]=c;
-      if(nv()>before)delete S.roster[s.id][i];else h++}
+    const cand=st.filter(s=>!cellCode(s,i)).map(s=>({s,sc:hoursIn(s,wk)-(wish(s)?60:0)-(together(s)?30:0)-(q<mq&&isQual(s,w)?200:0)})).sort((a,b)=>a.sc-b.sc);
+    for(const {s} of cand){if(h>=n&&q>=mq)break;if(h>=n&&!isQual(s,w))continue;const nv=()=>violations(s,win).filter(v=>v.r!=="gap").length,before=nv();(S.roster[s.id]||(S.roster[s.id]={}))[i]=c;
+      if(nv()>before)delete S.roster[s.id][i];else{h++;if(isQual(s,w))q++}}
   })});
 }
 const autofillAll=dates=>S.wards.forEach(w=>autofill(w.id,dates));
 function initDemo(){rnd=7;S=demo();buildLeave();autofillAll(range(weekIso(0),addDays(weekIso(0),90)));save()}
 (function migrate(){if(!S||!S.roster)return;
   Object.keys(S.roster).forEach(id=>{const r=S.roster[id];if(Array.isArray(r)){const o={};r.forEach((c,d)=>{if(c)o[weekIso(d)]=c});S.roster[id]=o}});
-  S.locked=S.locked||{};S.lockAll=!!S.lockAll;S.lockPast=!!S.lockPast})();
+  S.locked=S.locked||{};S.lockAll=!!S.lockAll;S.lockPast=!!S.lockPast;
+  S.overtime=S.overtime||{};S.approvals=S.approvals||[];S.extBook=S.extBook||[];
+  S.agencies=S.agencies||[{id:"ag1",name:"CarePlus Agency",email:"bookings@careplus.example.org",rate:38}];
+  S.warn=S.warn||{occWarn:85,occCrit:95,otMonthH:10,lookahead:7,pendingDays:3};
+  S.staff.forEach(s=>{s.role=s.role||"Nurse";s.grade=s.grade||3});S.wards.forEach(w=>{if(w.minQual==null)w.minQual=1;if(!w.minGrade)w.minGrade=3})})();
 if(!S||!S.wards||!S.requests)initDemo();else buildLeave();
 
 /* ---------- holiday maths ---------- */
@@ -234,7 +268,8 @@ function overCap(r){const s=S.staff.find(x=>x.id===r.staff);if(!s||!LEAVECODE[r.
   return S.seasons.some(se=>range(r.from<se.from?se.from:r.from,r.to>se.to?se.to:r.to).some(i=>onLeave(s.ward,i,["Approved"])+(r.status==="Approved"?0:1)>capOf(s.ward,se)))}
 
 /* ---------- views ---------- */
-function overview(){
+function overview(){return overviewBase()+qualCard()+extCard()}
+function overviewBase(){
   const beds=S.wards.reduce((t,w)=>t+w.beds,0),occ=S.wards.reduce((t,w)=>t+w.occ,0);
   const ag=S.wards.map(w=>({w,g:gaps(w)})),tg=ag.reduce((t,x)=>t+x.g.length,0),viol=allViol(),cl=clashes();
   const pend=S.requests.filter(r=>r.status==="Pending").length,over=S.requests.filter(r=>r.status!=="Denied"&&overCap(r)).length;
@@ -254,21 +289,22 @@ function overview(){
    ${kp("Rule violations",viol.length,viol.length?"warn":"ok","in the roster period")}
    ${kp("Open requests",pend,pend?"warn":"ok",`${S.requests.length} total`)}
    ${kp("Theatre use ("+DAYS[ui.day]+")",Math.round(S.ors.reduce((t,_,i)=>t+orUtil(i),0)/S.ors.length)+"%",cl.size?"bad":"",`${cl.size} conflicts`)}</div>
-  <div class="grid two"><div class="card"><h2>Alerts</h2><ul class="alerts">${al.map(([t,m])=>`<li class="a-${t}">${esc(m)}</li>`).join("")}</ul></div>
+  <div class="grid two"><div class="card"><h2>Warnings</h2><ul class="alerts">${warnList(14)}</ul></div>
   <div class="card"><h2>Ward status</h2><div class="scroll"><table><tr><th>Ward</th><th>Occupancy</th><th></th><th class="c">Staff</th><th class="c">Gaps</th></tr>
   ${ag.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c">${wardStaff(w.id).length}</td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td></tr>`}).join("")}</table></div></div></div>`}
 
 function people(){
   const q=ui.pq.toLowerCase();
-  const list=S.staff.filter(s=>(!ui.pw||s.ward===ui.pw)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)));
+  const list=S.staff.filter(s=>(!ui.pw||s.ward===ui.pw)&&(!ui.pr||s.role===ui.pr)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)));
   return `<div class="tools"><label>Ward <select id="pw"><option value="">All</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.pw===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Role <select id="pr"><option value="">All</option>${ROLES.map(x=>`<option ${ui.pr===x?"selected":""}>${x}</option>`).join("")}</select></label>
   <label>Group <select id="pg"><option value="">All</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.pg===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
   <input id="pq" placeholder="Search name or email…" value="${esc(ui.pq)}"><button class="btn pri" data-act="newperson">+ Add person</button>
   <span class="note" style="margin:0">${list.length} of ${S.staff.length} people · personal data is kept only in this browser</span></div>
   ${importCard("people")}
   ${ui.editing?personForm():""}
-  <div class="card"><div class="scroll"><table><tr><th>Name</th><th>Ward</th><th>Group</th><th>Email</th><th>Phone</th><th>Limits</th><th class="c">Issues</th><th></th></tr>
-  ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
+  <div class="card"><div class="scroll"><table><tr><th>Name</th><th>Role</th><th>Grade</th><th>Ward</th><th>Group</th><th>Email</th><th>Phone</th><th>Limits</th><th class="c">Issues</th><th></th></tr>
+  ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${s.role}</td><td>G${s.grade} ${GRADES[s.grade]}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
   <td class="mini">≤${s.maxDay} h/day · ≤${s.maxWeek} h/wk · rest ≥${s.minRest} h · gap ≤${s.maxGap} d${s.noDouble?" · no doubles":""}${s.allowed.length<3?" · only "+s.allowed.join("/"):""}${s.offDays.length?" · off "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
   <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Edit</button></td></tr>`}).join("")}</table></div></div>
   <div class="card" style="margin-top:14px"><h2>Groups</h2><div class="scroll"><table><tr><th>Name</th><th class="c">Members</th><th>Schedule together</th><th></th></tr>
@@ -277,12 +313,14 @@ function people(){
   <form class="form" id="addGroup" style="margin-top:10px"><label>New group<input name="name" required placeholder="e.g. Team D"></label><button class="btn">Add group</button></form></div>`}
 
 function personForm(){
-  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",...S.defaults,allowed:["D","E","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
+  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",role:"Nurse",grade:3,...S.defaults,allowed:["D","E","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
   if(!s)return "";
   const n=(k,l,min=0)=>`<label>${l}<input type="number" name="${k}" min="${min}" value="${s[k]}"></label>`;
   return `<form class="card" id="personForm" style="margin-bottom:14px;border-color:var(--accent)"><h2>${s.id?"Edit "+esc(s.name):"New person"}</h2><div class="fg">
   <label>Full name<input name="name" required value="${esc(s.name)}"></label><label>Email<input type="email" name="email" value="${esc(s.email)}"></label><label>Phone<input name="phone" value="${esc(s.phone)}"></label>
   <label>Ward<select name="ward">${S.wards.map(w=>`<option value="${w.id}" ${s.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Role<select name="role">${ROLES.map(x=>`<option ${s.role===x?"selected":""}>${x}</option>`).join("")}</select></label>
+  <label>Grade<select name="grade">${Object.entries(GRADES).map(([g,l])=>`<option value="${g}" ${s.grade==g?"selected":""}>${g} · ${l}</option>`).join("")}</select></label>
   <label>Group<select name="group"><option value="">— none —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
   ${n("maxDay","Max hours per day",1)}${n("maxWeek","Max hours per week",1)}${n("minRest","Min rest between shifts (h)")}${n("maxGap","Max days off in a row")}
   <label class="wide">Rules<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> No double shifts</label></span></label>
@@ -324,7 +362,7 @@ function seasonView(se){
 
 function roster(){
   const w=S.wards.find(x=>x.id===ui.ward),dates=viewDates(),V=ui.view;
-  const st=wardStaff(w.id).filter(s=>!ui.group||s.group===ui.group);
+  const st=wardStaff(w.id).filter(s=>(!ui.group||s.group===ui.group)&&(!ui.role||s.role===ui.role));
   const px={day:130,week:62,month:28,quarter:11}[V],showTxt=px>=20;
   const vm=new Map(st.map(s=>[s,violations(s)]));
   const cls=i=>(dowOf(i)>=5?"we ":"")+(i===todayIso?"today ":"");
@@ -332,26 +370,31 @@ function roster(){
     return `<tr><th class="nm"></th>${g.map(x=>`<th colspan="${x.n}">${new Date(x.i+"T00:00:00").toLocaleDateString(undefined,{month:"short",year:"numeric"})}</th>`).join("")}</tr>`})():"";
   const hd=dates.map(i=>`<th class="${cls(i)}" style="min-width:${px}px" title="${fmt(i)}">${V==="day"||V==="week"?DAYS[dowOf(i)]+" "+(+i.slice(8)):V==="month"?(+i.slice(8)):(px>=11&&(+i.slice(8)===1||dowOf(i)===0)?+i.slice(8):"")}</th>`).join("");
   const rows=st.map(s=>{const vs=vm.get(s),lockedRow=S.locked[s.id];
-    return `<tr><td class="nm" title="${esc(vs.map(v=>v.m).join("\n"))}"><span data-act="lockrow" data-s="${s.id}" style="cursor:pointer" title="Lock / unlock this person">${lockedRow?"🔒":"🔓"}</span> ${esc(s.name)} <span class="mini">${hoursIn(s,dates)}h</span>${vs.length?` <span class="pill p-warn" style="padding:0 6px">⚠${vs.length}</span>`:""}</td>
+    return `<tr><td class="nm" title="${esc(vs.map(v=>v.m).join("\n"))}"><span data-act="lockrow" data-s="${s.id}" style="cursor:pointer" title="Lock / unlock this person">${lockedRow?"🔒":"🔓"}</span> ${esc(s.name)} <span class="mini">${ROLEAB[s.role]}${s.grade} · ${hoursIn(s,dates)}h${otIn(s,dates)?` · OT ${fmtMin(otIn(s,dates))}`:""}</span>${vs.length?` <span class="pill p-warn" style="padding:0 6px">⚠${vs.length}</span>`:""}</td>
     ${dates.map(i=>{const lv=leaveAt(s,i),c=lv||(S.roster[s.id]||{})[i]||"",k=code(c),lk=!lv&&isLocked(s,i),bad=!lv&&vs.some(x=>x.i===i);
-      const tip=bad?vs.filter(x=>x.i===i).map(x=>x.m).join("; "):(lv?"Approved leave":k?k.label:"");
-      return `<td class="rc ${cls(i)}${lv?"lv ":""}${lk?"lk ":""}${bad?"bad":""}" data-s="${s.id}" data-i="${i}" ${c&&!lv&&!lk?'draggable="true"':""} title="${esc(tip)}" style="min-width:${px}px;${cstyle(k)}">${showTxt?esc(c):""}</td>`}).join("")}</tr>`}).join("");
-  const cov=base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Cover ${esc(label)} (need ${need(w,c)})</td>${dates.map(i=>{const h=have(w,i,c),n=need(w,c);return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}" title="${fmt(i)} ${esc(label)}: ${h}/${n}">${showTxt?`${h}/${n}`:h<n&&(i>=todayIso||h)?"!":""}</td>`}).join("")}</tr>`).join("");
+      const ot=otOf(s,i),tip=(bad?vs.filter(x=>x.i===i).map(x=>x.m).join("; "):(lv?"Approved leave":k?k.label:""))+(ot?` · overtime ${fmtMin(ot)}`:"");
+      return `<td class="rc ${cls(i)}${ot?"ot ":""}${lv?"lv ":""}${lk?"lk ":""}${bad?"bad":""}" data-s="${s.id}" data-i="${i}" ${c&&!lv&&!lk?'draggable="true"':""} title="${esc(tip)}" style="min-width:${px}px;${cstyle(k)}">${showTxt?esc(c):""}</td>`}).join("")}</tr>`}).join("");
+  const cov=base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Cover ${esc(label)} (need ${need(w,c)})</td>${dates.map(i=>{const h=have(w,i,c),n=need(w,c),x=extN(w,i,c,"count");return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}${x?" ex":""}" title="${fmt(i)} ${esc(label)}: ${h}/${n}${x?` (incl. ${x} external)`:""}">${showTxt?`${h}/${n}`:h<n&&(i>=todayIso||h)?"!":""}</td>`}).join("")}</tr>`).join("")
+   +base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Qualified ${esc(label)} (G${w.minGrade}+, need ${w.minQual})</td>${dates.map(i=>{const q=haveQ(w,i,c);return `<td class="cv ${q>=w.minQual?"ok":i<todayIso&&!q?"":"no"}" title="${fmt(i)} qualified ${esc(label)}: ${q}/${w.minQual}">${showTxt?q:q<w.minQual&&(i>=todayIso||q)?"!":""}</td>`}).join("")}</tr>`).join("");
   const seg=[["day","Day"],["week","Week"],["month","Month"],["quarter","3 months"]].map(([k,l])=>`<button class="btn ${V===k?"on":""}" data-act="view" data-v="${k}">${l}</button>`).join("");
   return `<div class="tools"><span class="seg">${seg}</span>
   <span class="seg"><button class="btn" data-act="nav" data-n="-1">◀</button><button class="btn" data-act="nav" data-n="0">Today</button><button class="btn" data-act="nav" data-n="1">▶</button></span><b>${periodLabel()}</b>
   <label>Ward <select id="wardSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===ui.ward?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <label>Role <select id="roleSel"><option value="">All</option>${ROLES.map(x=>`<option ${ui.role===x?"selected":""}>${x}</option>`).join("")}</select></label>
   <label>Group <select id="groupSel"><option value="">All</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label></div>
   <div class="tools"><button class="btn ${S.lockAll?"on":""}" data-act="lockall" style="${S.lockAll?"background:var(--bad);color:#fff;border-color:var(--bad)":""}">${S.lockAll?"🔒 Roster locked":"🔓 Roster editable"}</button>
   <label class="chk"><input type="checkbox" data-lk="past" ${S.lockPast?"checked":""}> Lock past days</label>
-  <button class="btn pri" data-act="autofill">Auto-fill ${V==="day"?"day":"period"}</button><button class="btn" data-act="clearward">Clear unlocked</button>
+  <button class="btn pri" data-act="autofill">Auto-fill ${V==="day"?"day":"period"}</button><button class="btn" data-act="clearward">Clear unlocked</button><button class="btn" data-act="sendroster">Send for approval</button><button class="btn" data-tab="external">External staff</button>
   <span class="note" style="margin:0">${esc(ui.msg||"Drag a shift to another day or person (Shift = copy, dropping on a filled cell swaps). Click a cell to choose a code. 🔒 locks one person.")}</span></div>
   <div class="rwrap"><table class="rt"><thead>${mh}<tr class="h2"><th class="nm">Nurse · hours in period</th>${hd}</tr></thead><tbody>${rows||`<tr><td class="nm">No staff</td></tr>`}${cov}</tbody></table></div>
   <p class="note">${w.occ} patients: 1 nurse per ${w.ratio} (day/evening), per ${w.ratio*1.5} (night). Red outline = rule violation (hover). Locked people and days are skipped by auto-fill. Add people in the People tab.</p>`}
 
+function warnCard(){const W=S.warn;return `<div class="card" style="margin-bottom:14px"><h2>Warning thresholds</h2><div class="fg">
+  ${[["occWarn","Occupancy warning (%)"],["occCrit","Occupancy critical (%)"],["otMonthH","Overtime limit per person per month (h)"],["lookahead","Look-ahead for staffing gaps (days)"],["pendingDays","Unanswered approvals warn after (days)"]].map(([k,l])=>`<label>${l}<input type="number" data-warn="${k}" value="${W[k]}"></label>`).join("")}</div>
+  <p class="note">Warnings appear on the Overview and in the bell at the top. A staffing or qualification gap within 2 days is critical.</p></div>`}
 function rules(){
   const vc={};allViol().forEach(v=>vc[v.r]=(vc[v.r]||0)+1);const d=S.defaults;
-  return `<div class="card"><h2>Default limits for new people</h2><div class="fg">
+  return warnCard()+`<div class="card"><h2>Default limits for new people</h2><div class="fg">
   ${[["maxDay","Max hours per day"],["maxWeek","Max hours per week"],["minRest","Min rest between shifts (h)"],["maxGap","Max days off in a row"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
   <label>Double shifts<span><label class="chk"><input type="checkbox" data-def="noDouble" ${d.noDouble?"checked":""}> Not allowed</label></span></label></div>
   <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Apply defaults to everyone</button><span class="note" style="margin:0">Overwrites the four limits and the double-shift setting for all ${S.staff.length} people.</span></div></div>
@@ -386,13 +429,13 @@ function report(){
   ${[["kpi","Counters"],["period","Planning period"],["wards","Wards"],["staff","People"],["leave","Requests"],["seasons","Seasons"],["viol","Violations"]].map(([k,l])=>`<label class="chk"><input type="checkbox" data-sec="${k}" ${sec[k]?"checked":""}> ${l}</label>`).join("")}
   <button class="btn pri" data-act="print">Print</button><button class="btn" data-act="copyrep">Copy as text</button><span class="note" id="repmsg" style="margin:0"></span></div>
   <div id="reportBody"><h2 style="margin:0 0 4px">Resource planning report</h2><div class="mini" style="margin-bottom:12px">Generated ${new Date().toLocaleDateString()} · ${R.ward?esc(wardName(R.ward)):"All wards"} · ${R.group?esc(groupName(R.group)):"All groups"} · ${S.model}-shift model · roster period ${periodLabel()}</div>
-  ${sec.kpi?`<div class="grid kpis" style="margin-bottom:14px">${kp("People",st.length)}${kp("Beds occupied",`${occT}/${bedsT} (${pct(occT,bedsT)}%)`)}${kp("Shifts covered",`${reqHave}/${reqNeed}`)}${kp("Rostered hours",hoursT)}${kp("Leave days (week)",leaveD)}${kp("Open requests",reqs.filter(r=>r.status==="Pending").length)}${kp("Rule violations",viol.length)}</div>`:""}
+  ${sec.kpi?`<div class="grid kpis" style="margin-bottom:14px">${kp("People",st.length)}${kp("Beds occupied",`${occT}/${bedsT} (${pct(occT,bedsT)}%)`)}${kp("Shifts covered",`${reqHave}/${reqNeed}`)}${kp("Rostered hours",hoursT)}${kp("Leave days (week)",leaveD)}${kp("Open requests",reqs.filter(r=>r.status==="Pending").length)}${kp("Overtime",fmtMin(st.reduce((t,s)=>t+otIn(s,dts),0)))}${kp("Rule violations",viol.length)}</div>`:""}
   ${sec.period?`<div class="card" style="margin-bottom:14px"><h2>Planning period (start → end)</h2><table>${tr(["Roster week",`${fmt(weekIso(0))} → ${fmt(weekIso(6))}`])}${S.seasons.map(s=>tr(["Season: "+esc(s.name),`${fmt(s.from)} → ${fmt(s.to)} · max ${s.cap}% off`])).join("")}${tr(["Whole planning horizon",`${fmt(firstD)} → ${fmt(last)}`])}</table></div>`:""}
   ${sec.wards?`<div class="card scroll" style="margin-bottom:14px"><h2>Wards</h2><table><tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Occ. %</th><th class="c">Staff</th><th class="c">Req. shifts/wk</th><th class="c">Covered</th><th class="c">Gaps</th><th class="c">Hours</th></tr>
   ${wards.map(w=>{const ws=wardStaff(w.id).filter(s=>!R.group||s.group===R.group),rq=dts.length*base().reduce((x,b)=>x+need(w,b.c),0),cv=dts.reduce((x,i)=>x+base().reduce((y,b)=>y+Math.min(have(w,i,b.c),need(w,b.c)),0),0);
   return `<tr><td>${esc(w.name)}</td><td class="c">${w.beds}</td><td class="c">${w.occ}</td><td class="c">${pct(w.occ,w.beds)}%</td><td class="c">${ws.length}</td><td class="c">${rq}</td><td class="c">${cv}</td><td class="c">${rq-cv}</td><td class="c">${ws.reduce((t,s)=>t+hoursIn(s,dts),0)}</td></tr>`}).join("")}</table></div>`:""}
-  ${sec.staff?`<div class="card scroll" style="margin-bottom:14px"><h2>People (${st.length}) · roster period ${periodLabel()}${dts.length>31?" · daily grid omitted for long periods":""}</h2><table><tr><th>Name</th><th>Ward</th><th>Group</th>${dts.length<=31?dts.map(i=>`<th class="c" title="${fmt(i)}">${DAYS[dowOf(i)][0]}${+i.slice(8)}</th>`).join(""):""}<th class="c">Hours</th></tr>
-  ${st.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td>${dts.length<=31?dts.map(i=>`<td class="c">${cellCode(s,i)||"–"}</td>`).join(""):""}<td class="c">${hoursIn(s,dts)}</td></tr>`).join("")}</table></div>`:""}
+  ${sec.staff?`<div class="card scroll" style="margin-bottom:14px"><h2>People (${st.length}) · roster period ${periodLabel()}${dts.length>31?" · daily grid omitted for long periods":""}</h2><table><tr><th>Name</th><th>Role</th><th>Grade</th><th>Ward</th><th>Group</th>${dts.length<=31?dts.map(i=>`<th class="c" title="${fmt(i)}">${DAYS[dowOf(i)][0]}${+i.slice(8)}</th>`).join(""):""}<th class="c">Hours</th><th class="c">Overtime</th></tr>
+  ${st.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.role}</td><td>${s.grade}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td>${dts.length<=31?dts.map(i=>`<td class="c">${cellCode(s,i)||"–"}</td>`).join(""):""}<td class="c">${hoursIn(s,dts)}</td><td class="c">${otIn(s,dts)?fmtMin(otIn(s,dts)):"–"}</td></tr>`).join("")}</table></div>`:""}
   ${sec.leave?`<div class="card scroll" style="margin-bottom:14px"><h2>Requests (${reqs.length}: ${["Approved","Pending","Denied"].map(x=>reqs.filter(r=>r.status===x).length+" "+x.toLowerCase()).join(", ")})</h2><table><tr><th>Person</th><th>Type</th><th>Start</th><th>End</th><th>Status</th><th>Note</th></tr>
   ${reqs.sort((a,b)=>a.from.localeCompare(b.from)).map(r=>tr([esc(staffName(r.staff)),r.type,fmt(r.from),fmt(r.to),r.status,esc((r.shift?"Shift "+r.shift+" ":"")+r.note)])).join("")}</table></div>`:""}
   ${sec.seasons?S.seasons.map(se=>{const days=range(se.from,se.to);return `<div class="card scroll" style="margin-bottom:14px"><h2>${esc(se.name)} · ${fmt(se.from)} → ${fmt(se.to)} (${days.length} days, cap ${se.cap}%)</h2><table><tr><th>Ward</th><th class="c">Cap</th><th class="c">Peak approved</th><th class="c">Peak incl. pending</th></tr>
@@ -402,7 +445,7 @@ function reportText(){const b=document.getElementById("reportBody");return b?b.i
 
 /* ---------- import (CSV / Excel) ---------- */
 ui.imp={};
-const COLS={people:"name, email, phone, ward, group, max_hours_day, max_hours_week, min_rest, max_gap, no_double, allowed_shifts, unavailable_days, note",
+const COLS={people:"name, email, phone, role (Nurse / Care assistant / Doctor / Support staff), grade (1-5), ward, group, max_hours_day, max_hours_week, min_rest, max_gap, no_double, allowed_shifts, unavailable_days, note",
   requests:"person (name or email), type (Holiday / Day off / Shift wish / Non-standard), from, to, wish, shift, status, note"};
 function parseCSV(t){
   t=t.replace(/^﻿/,"");const first=t.split(/\r?\n/)[0]||"";
@@ -439,7 +482,7 @@ function buildPeople(rows){
     const num=(v,d)=>v!==""&&!isNaN(+v)?+v:d,nd=pick(o,"no_double","no_double_shifts");
     const al=pick(o,"allowed_shifts","shifts").toUpperCase().replace(/[^DEN]/g,"");
     const off=pick(o,"unavailable_days","days_off","unavailable").split(/[,;\/ ]+/).map(x=>DAYS.findIndex(d=>d.toLowerCase()===x.slice(0,3).toLowerCase())).filter(x=>x>=0);
-    items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"phone","telephone","tel"),wardName:pick(o,"ward","department"),groupName:pick(o,"group","team"),
+    items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"phone","telephone","tel"),role:(ROLES.find(x=>x.toLowerCase().startsWith(pick(o,"role","function").toLowerCase().slice(0,3))&&pick(o,"role","function"))||(ex?ex.role:"Nurse")),grade:Math.min(5,Math.max(1,+pick(o,"grade","band","level")||(ex?ex.grade:3))),wardName:pick(o,"ward","department"),groupName:pick(o,"group","team"),
       maxDay:num(pick(o,"max_hours_day","max_hours_per_day"),ex?ex.maxDay:S.defaults.maxDay),maxWeek:num(pick(o,"max_hours_week","max_hours_per_week"),ex?ex.maxWeek:S.defaults.maxWeek),
       minRest:num(pick(o,"min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),maxGap:num(pick(o,"max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
       noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","E","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"note","notes","remarks")||(ex?ex.note:"")}});
@@ -484,16 +527,137 @@ function applyImport(kind){
   delete ui.imp[kind];save();render();
 }
 
+
+/* ---------- warnings ---------- */
+function warnings(){
+  const W=S.warn,L=[],add=(sev,txt,tab)=>L.push({sev,txt,tab});
+  S.wards.forEach(w=>{const p=pct(w.occ,w.beds);
+    if(p>=W.occCrit)add("critical",`${w.name}: occupancy ${p}% (${w.beds-w.occ} beds free).`,"beds");else if(p>=W.occWarn)add("warning",`${w.name}: occupancy ${p}%.`,"beds");
+    const f=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(f>0&&p<W.occCrit)add("warning",`${w.name}: projected full by ${DAYS[f]} ${dateOf(f)}.`,"beds")});
+  const look=range(todayIso,addDays(todayIso,Math.max(1,W.lookahead)-1)),soon=addDays(todayIso,1);
+  S.wards.forEach(w=>{const g=gaps(w,look);if(g.length)add(g.some(x=>x.i<=soon)?"critical":"warning",`${w.name}: ${g.length} understaffed shift${g.length>1?"s":""} in the next ${W.lookahead} days (first ${dayLabel(g[0].i)} ${g[0].c}).`,"roster");
+    const q=qgaps(w,look);if(q.length)add(q.some(x=>x.i<=soon)?"critical":"warning",`${w.name}: too few qualified staff (grade ${w.minGrade}+, min ${w.minQual}) on ${q.length} shift${q.length>1?"s":""}, first ${dayLabel(q[0].i)} ${q[0].c}.`,"overview")});
+  const nv=allViol().length;if(nv)add("warning",`${nv} roster rule violation${nv>1?"s":""} in the roster period.`,"roster");
+  const m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===m0.slice(0,7));
+  const over=S.staff.filter(s=>otIn(s,md)>W.otMonthH*60);
+  over.slice(0,4).forEach(s=>add("warning",`${s.name}: overtime ${fmtMin(otIn(s,md))} this month (limit ${W.otMonthH} h).`,"overtime"));
+  if(over.length>4)add("warning",`…and ${over.length-4} more people above the overtime limit.`,"overtime");
+  const old=S.approvals.filter(a=>a.status==="Sent"&&a.sent<=addDays(todayIso,-W.pendingDays));if(old.length)add("warning",`${old.length} approval request${old.length>1?"s":""} unanswered for ${W.pendingDays}+ days.`,"approvals");
+  const dec=S.approvals.filter(a=>a.status==="Declined");if(dec.length)add("warning",`${dec.length} approval${dec.length>1?"s":""} declined by staff — review.`,"approvals");
+  const ov=S.requests.filter(r=>r.status!=="Denied"&&overCap(r)).length;if(ov)add("warning",`${ov} holiday request${ov>1?"s":""} would exceed a season cap.`,"requests");
+  const pend=S.requests.filter(r=>r.status==="Pending").length;if(pend)add("info",`${pend} leave/wish requests are waiting for a decision.`,"requests");
+  const cl=clashes().size;if(cl)add("critical",`${cl} theatre cases overlap in the same room.`,"theatres");
+  const rq=S.extBook.filter(b=>b.status==="Requested").length;if(rq)add("info",`${rq} external booking${rq>1?"s":""} requested, not yet confirmed.`,"external");
+  const ng=S.wards.reduce((t,w)=>t+gaps(w,look).length,0);if(ng&&!S.extBook.some(b=>b.status!=="Cancelled"))add("info",`Gaps found — consider external resources.`,"external");
+  return L.sort((a,b)=>["critical","warning","info"].indexOf(a.sev)-["critical","warning","info"].indexOf(b.sev));
+}
+const TABLBL={beds:"Beds",roster:"Roster",overview:"Overview",overtime:"Overtime",approvals:"Approvals",requests:"Requests",theatres:"Theatres",external:"External"};
+const warnList=n=>warnings().slice(0,n).map(x=>`<li class="a-${x.sev==="critical"?"bad":x.sev==="warning"?"warn":"ok"}"><span class="sev ${x.sev}"></span>${esc(x.txt)}<a data-tab="${x.tab}">${TABLBL[x.tab]||x.tab}</a></li>`).join("")||`<li class="a-ok">No warnings.</li>`;
+function qualCard(){
+  const dates=VD().filter(i=>i>=todayIso);let bad=0;
+  const rows=S.wards.map(w=>{let short=0,min=99;dates.forEach(i=>base().forEach(({c})=>{const q=haveQ(w,i,c);if(q<w.minQual)short++;if(q<min)min=q}));
+    const total=wardStaff(w.id).filter(s=>isQual(s,w)).length;if(short)bad++;
+    return `<tr><td>${esc(w.name)}</td><td class="c">≥ G${w.minGrade} × ${w.minQual}</td><td class="c">${total}</td><td class="c">${min===99?"–":min}</td><td class="c">${short}</td><td class="c"><span class="pill p-${short?"bad":"ok"}">${short?"short":"enough"}</span></td></tr>`}).join("");
+  const mix=ROLES.map(r=>`${r}: <b>${S.staff.filter(s=>s.role===r).length}</b>`).join(" · ");
+  return `<div class="card" style="margin-top:14px"><h2>Qualified personnel · ${periodLabel()} <span class="pill p-${bad?"bad":"ok"}">${bad?bad+" ward"+(bad>1?"s":"")+" short":"enough qualified staff"}</span></h2>
+  <div class="scroll"><table><tr><th>Ward</th><th class="c">Required / shift</th><th class="c">Qualified staff</th><th class="c">Lowest on duty</th><th class="c">Short shifts</th><th class="c">Status</th></tr>${rows}</table></div>
+  <p class="note">Qualified = role Nurse at or above the ward's minimum grade (set in Beds). ${mix} · Grades: ${Object.entries(GRADES).map(([g,l])=>g+"="+l).join(", ")}.</p></div>`}
+function extCard(){
+  const dates=VD(),g=S.wards.reduce((t,w)=>t+gaps(w,dates).length,0),b=S.extBook.filter(x=>x.status!=="Cancelled");
+  return `<div class="card" style="margin-top:14px"><h2>External resources</h2><p>${g} understaffed shift${g===1?"":"s"} in this period · ${b.filter(x=>x.status==="Requested").length} requested · ${b.filter(x=>x.status==="Confirmed").length} confirmed · est. cost ${extCost(b)}.
+  <a data-tab="external" style="cursor:pointer;color:var(--accent);text-decoration:underline">Open External →</a></p></div>`}
+const shiftHrs=c=>{const b=base().find(x=>x.c===c);return b?b.end-b.start:8};
+const extRate=b=>(S.agencies.find(a=>a.id===b.agency)||{rate:0}).rate;
+const extCost=list=>"€"+Math.round(list.reduce((t,b)=>t+b.count*shiftHrs(b.shift)*extRate(b),0)).toLocaleString();
+
+/* ---------- overtime ---------- */
+function overtime(){
+  const day=ui.otDay||todayIso,m0=day.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===day.slice(0,7));
+  const list=S.staff.filter(s=>!ui.ow||s.ward===ui.ow);
+  return `<div class="tools"><label>Date <input type="date" id="otDay" value="${day}"></label><label>Ward <select id="ow"><option value="">All</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.ow===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">Overtime is counted in steps of 15 minutes. It adds to the person's daily and weekly hour limits.</span></div>
+  <div class="card"><div class="scroll"><table><tr><th>Name</th><th>Role</th><th>Ward</th><th class="c">On ${fmt(day)}</th><th class="c">Adjust</th><th class="c">Month total</th><th class="c">Limit ${S.warn.otMonthH} h</th><th></th></tr>
+  ${list.map(s=>{const d=otOf(s,day),m=otIn(s,md),lim=m>S.warn.otMonthH*60;return `<tr><td>${esc(s.name)}</td><td>${ROLEAB[s.role]} · G${s.grade}</td><td>${esc(wardName(s.ward))}</td><td class="c"><b>${fmtMin(d)}</b></td>
+  <td class="c" style="white-space:nowrap"><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="-60">−1h</button><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="-15">−</button><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="15">+</button><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="60">+1h</button></td>
+  <td class="c">${fmtMin(m)}</td><td class="c"><span class="pill p-${lim?"bad":m>S.warn.otMonthH*45?"warn":"ok"}">${lim?"over":Math.round(100*m/(S.warn.otMonthH*60))+"%"}</span></td>
+  <td><button class="btn" data-act="sendot" data-s="${s.id}" ${m?"":"disabled"}>Send to staff</button></td></tr>`}).join("")}</table></div></div>`}
+
+/* ---------- approvals ---------- */
+const apMsg=a=>{const s=S.staff.find(x=>x.id===a.staff)||{name:"",email:""};return `To: ${s.email}\nSubject: Please approve: ${a.title}\n\nHello ${s.name},\n\nPlease review and approve or decline in the Staff portal:\n${a.title}\n${a.detail}\n\nThank you.`};
+function sendRoster(){
+  const dates=viewDates(),w=ui.ward;let n=0;
+  wardStaff(w).forEach(s=>{const sh=dates.filter(i=>cellCode(s,i)&&!leaveAt(s,i));if(!sh.length)return;
+    const title="Roster "+periodLabel();S.approvals=S.approvals.filter(a=>!(a.staff===s.id&&a.title===title));
+    S.approvals.push({id:"a"+Date.now()+n,staff:s.id,kind:"Roster",title,detail:sh.slice(0,40).map(i=>`${dayLabel(i)} ${cellCode(s,i)}`).join(", ")+(sh.length>40?" …":""),status:"Sent",sent:todayIso,answered:"",comment:""});n++});
+  return n}
+function approvals(){
+  const list=S.approvals.filter(a=>!ui.af||a.status===ui.af).sort((a,b)=>b.sent.localeCompare(a.sent));
+  const cnt=k=>S.approvals.filter(a=>a.status===k).length;
+  return `<div class="tools"><label>Status <select id="afSel"><option value="">All</option>${["Sent","Approved","Declined"].map(x=>`<option ${ui.af===x?"selected":""}>${x}</option>`).join("")}</select></label>
+  <button class="btn pri" data-act="sendroster">Send ${esc(wardName(ui.ward))} roster (${periodLabel()}) for approval</button>
+  <span class="note" style="margin:0">${cnt("Sent")} waiting · ${cnt("Approved")} approved · ${cnt("Declined")} declined. ${esc(ui.msg||"")}</span></div>
+  <div class="card"><div class="scroll"><table><tr><th>Person</th><th>Kind</th><th>Item</th><th>Sent</th><th>Status</th><th>Reply</th><th></th></tr>
+  ${list.map(a=>`<tr><td>${esc(staffName(a.staff))}<div class="mini">${esc((S.staff.find(s=>s.id===a.staff)||{}).email||"")}</div></td><td>${a.kind}</td><td style="white-space:normal;max-width:340px"><b>${esc(a.title)}</b><div class="mini">${esc(a.detail)}</div></td><td>${fmt(a.sent)}</td>
+  <td><span class="pill p-${a.status==="Approved"?"ok":a.status==="Declined"?"bad":"warn"}">${a.status}</span></td><td class="mini" style="white-space:normal">${esc(a.comment)}${a.answered?` <br>${fmt(a.answered)}`:""}</td>
+  <td style="white-space:nowrap"><button class="btn" data-act="apcopy" data-a="${a.id}">Copy message</button> <button class="btn" data-act="apresend" data-a="${a.id}">Resend</button> <button class="x" data-act="apdel" data-a="${a.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">Nothing sent yet. Use the button above, or "Send for approval" in the roster.</td></tr>`}</table></div>
+  <p class="note" id="apmsg">This page can't send email. "Send" puts the item in that person's <b>Staff portal</b> (next tab); "Copy message" gives you the text to paste into an email.</p></div>`}
+
+function portal(){
+  const s=S.staff.find(x=>x.id===ui.asStaff)||S.staff[0];if(!s)return "<p>No staff.</p>";
+  const mine=S.approvals.filter(a=>a.staff===s.id),todo=mine.filter(a=>a.status==="Sent"),dts=range(todayIso,addDays(todayIso,13)),m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===todayIso.slice(0,7));
+  const myReq=S.requests.filter(r=>r.staff===s.id);
+  return `<div class="tools"><label>Viewing as <select id="asSel">${S.staff.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">Preview of what this person sees. Answers here update the manager's Approvals tab.</span></div>
+  <div class="grid two" style="margin-top:0"><div class="card"><h2>${esc(s.name)}</h2><div class="mini">${s.role} · Grade ${s.grade} (${GRADES[s.grade]}) · ${esc(wardName(s.ward))} · ${esc(groupName(s.group))}<br>${esc(s.email)} · ${esc(s.phone)}</div>
+  <h2 style="margin-top:12px">Waiting for your approval (${todo.length})</h2>
+  ${todo.map(a=>`<div class="card" style="margin-bottom:8px"><b>${esc(a.title)}</b> <span class="mini">· ${a.kind} · sent ${fmt(a.sent)}</span><div class="mini" style="margin:4px 0;white-space:normal">${esc(a.detail)}</div>
+  <div class="tools" style="margin:0"><input data-cm="${a.id}" placeholder="Comment (optional)" style="flex:1"><button class="btn pri" data-act="apans" data-a="${a.id}" data-v="Approved">Approve</button><button class="btn" data-act="apans" data-a="${a.id}" data-v="Declined">Decline</button></div></div>`).join("")||`<p class="mini">Nothing to approve.</p>`}
+  <h2 style="margin-top:12px">Answered</h2>${mine.filter(a=>a.status!=="Sent").map(a=>`<div class="mini">${a.status==="Approved"?"✓":"✗"} ${esc(a.title)} — ${a.status} ${a.answered?fmt(a.answered):""} ${esc(a.comment)}</div>`).join("")||`<p class="mini">–</p>`}</div>
+  <div class="card"><h2>My next 14 days</h2><div style="display:flex;flex-wrap:wrap;gap:4px">${dts.map(i=>{const c=cellCode(s,i),k=code(c);return `<div style="width:52px;text-align:center;border-radius:6px;padding:3px 0;${cstyle(k)}${k?"":";border:1px solid var(--line)"}"><div class="mini" style="font-size:10px">${DAYS[dowOf(i)]} ${+i.slice(8)}</div><b>${c||"–"}</b></div>`}).join("")}</div>
+  <h2 style="margin-top:12px">My overtime this month</h2><p>${fmtMin(otIn(s,md))} <span class="mini">(limit ${S.warn.otMonthH} h)</span></p>
+  <h2>Request time off or a wish</h2><form class="form" id="portalReq"><label>Type<select name="type"><option>Holiday</option><option>Day off</option><option>Shift wish</option><option>Non-standard</option></select></label>
+  <label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label><label>Note<input name="note"></label><button class="btn pri">Submit</button></form>
+  <h2 style="margin-top:12px">My requests</h2>${myReq.map(r=>`<div class="mini">${r.type} ${fmt(r.from)} – ${fmt(r.to)} · <b>${r.status}</b> ${esc(r.note)}</div>`).join("")||`<p class="mini">–</p>`}</div></div>`}
+
+/* ---------- external resources ---------- */
+function suggestions(){
+  const out=[];S.wards.forEach(w=>VD().filter(i=>i>=todayIso).forEach(i=>base().forEach(({c})=>{
+    const pend=S.extBook.filter(b=>b.ward===w.id&&b.date===i&&b.shift===c&&b.status==="Requested");
+    const pc=pend.reduce((t,b)=>t+b.count,0),pq=pend.reduce((t,b)=>t+b.qual,0);
+    const d=Math.max(0,need(w,c)-have(w,i,c)-pc),qs=Math.max(0,(w.minQual||0)-haveQ(w,i,c)-pq);
+    if(d||qs)out.push({ward:w.id,date:i,shift:c,count:Math.max(d,qs),qual:qs})})));return out}
+function external(){
+  const sg=suggestions(),bk=[...S.extBook].sort((a,b)=>a.date.localeCompare(b.date));
+  const act=S.extBook.filter(b=>b.status!=="Cancelled");
+  return `<div class="card"><h2>Gaps that could use external staff · ${periodLabel()}</h2>
+  <p>${sg.length?`<b>${sg.length}</b> shift${sg.length>1?"s":""} still short (${sg.reduce((t,x)=>t+x.count,0)} people, ${sg.reduce((t,x)=>t+x.qual,0)} of them qualified).`:"No open gaps in this roster period."}</p>
+  <div class="tools"><button class="btn pri" data-act="extsuggest" ${sg.length?"":"disabled"}>Create booking requests for all gaps</button><span class="note" style="margin:0">Uses the first agency below. Only <b>Confirmed</b> bookings count toward cover.</span></div></div>
+  <div class="card" style="margin-top:14px"><h2>Bookings · requested ${extCost(act.filter(b=>b.status==="Requested"))} · confirmed ${extCost(act.filter(b=>b.status==="Confirmed"))}</h2><div class="scroll"><table>
+  <tr><th>Date</th><th>Ward</th><th>Shift</th><th class="c">People</th><th class="c">Qualified</th><th>Agency</th><th class="c">Cost</th><th>Status</th><th></th></tr>
+  ${bk.map(b=>`<tr><td>${fmt(b.date)}</td><td>${esc(wardName(b.ward))}</td><td>${b.shift}</td>
+  <td class="c" style="white-space:nowrap"><button class="pm" data-act="bk" data-b="${b.id}" data-f="count" data-n="-1">−</button> <b>${b.count}</b> <button class="pm" data-act="bk" data-b="${b.id}" data-f="count" data-n="1">+</button></td>
+  <td class="c" style="white-space:nowrap"><button class="pm" data-act="bk" data-b="${b.id}" data-f="qual" data-n="-1">−</button> <b>${b.qual}</b> <button class="pm" data-act="bk" data-b="${b.id}" data-f="qual" data-n="1">+</button></td>
+  <td><select data-bf="agency" data-b="${b.id}">${S.agencies.map(a=>`<option value="${a.id}" ${a.id===b.agency?"selected":""}>${esc(a.name)}</option>`).join("")}</select></td>
+  <td class="c">${extCost([b])}</td><td><select data-bf="status" data-b="${b.id}">${["Requested","Confirmed","Cancelled"].map(x=>`<option ${b.status===x?"selected":""}>${x}</option>`).join("")}</select></td><td><button class="x" data-act="delbook" data-b="${b.id}">×</button></td></tr>`).join("")||`<tr><td colspan="9">No bookings.</td></tr>`}</table></div>
+  <form class="form" id="addBooking" style="margin-top:10px"><label>Ward<select name="ward">${S.wards.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label><label>Date<input type="date" name="date" required></label>
+  <label>Shift<select name="shift">${base().map(b=>`<option>${b.c}</option>`).join("")}</select></label><label>People<input type="number" name="count" min="1" value="1" style="width:70px"></label><label>Qualified<input type="number" name="qual" min="0" value="0" style="width:70px"></label>
+  <label>Agency<select name="agency">${S.agencies.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label><button class="btn">Add booking</button></form></div>
+  <div class="card" style="margin-top:14px"><h2>Agencies</h2><table><tr><th>Name</th><th>Email</th><th class="c">€ / hour</th><th></th></tr>
+  ${S.agencies.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.email)}</td><td class="c">${a.rate}</td><td><button class="btn" data-act="agcopy" data-id="${a.id}">Copy request email</button> <button class="x" data-act="delagency" data-id="${a.id}">×</button></td></tr>`).join("")}</table>
+  <form class="form" id="addAgency" style="margin-top:10px"><label>Name<input name="name" required></label><label>Email<input type="email" name="email"></label><label>€ per hour<input type="number" name="rate" min="0" value="40" style="width:80px"></label><button class="btn">Add agency</button></form>
+  <p class="note" id="agmsg">Email can't be sent from this page — "Copy request email" lists all open requests for that agency so you can paste it.</p></div>`}
+
 /* theatres (unchanged) */
 const clashes=()=>{const set=new Set();S.cases.forEach(a=>S.cases.forEach(b=>{if(a.id<b.id&&a.or===b.or&&a.day===b.day&&a.start<b.start+b.dur&&b.start<a.start+a.dur){set.add(a.id);set.add(b.id)}}));return set};
 const orUtil=o=>pct(S.cases.filter(c=>c.or===o&&c.day===ui.day).reduce((t,c)=>t+c.dur,0),720);
 function beds(){
   return `<div class="card"><h2>Bed capacity & 7-day projection</h2><div class="scroll"><table>
-  <tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Admits/day</th><th class="c">Discharges/day</th>${DAYS.map((d,i)=>`<th class="c">${i?d:"Today"}</th>`).join("")}</tr>
+  <tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Admits/day</th><th class="c">Discharges/day</th><th class="c">Min qualified/shift</th><th class="c">Qualified from grade</th>${DAYS.map((d,i)=>`<th class="c">${i?d:"Today"}</th>`).join("")}</tr>
   ${S.wards.map(w=>`<tr><td>${esc(w.name)}</td><td class="c"><input type="number" min="1" data-f="beds" data-w="${w.id}" value="${w.beds}"></td>
   <td class="c"><input type="number" min="0" max="${w.beds}" data-f="occ" data-w="${w.id}" value="${w.occ}"></td>
   <td class="c"><input type="number" min="0" data-f="adm" data-w="${w.id}" value="${w.adm}"></td>
   <td class="c"><input type="number" min="0" data-f="dis" data-w="${w.id}" value="${w.dis}"></td>
+  <td class="c"><input type="number" min="0" data-f="minQual" data-w="${w.id}" value="${w.minQual}"></td><td class="c"><input type="number" min="1" max="5" data-f="minGrade" data-w="${w.id}" value="${w.minGrade}"></td>
   ${DAYS.map((_,d)=>{const p=pct(proj(w,d),w.beds);return `<td class="c"><span class="pill p-${tone(p)}">${p}%</span></td>`}).join("")}</tr>`).join("")}</table></div>
   <p class="note">Projection = current occupancy + (admissions − discharges) × days, capped at capacity. Staffing requirements update automatically.</p></div>`}
 function theatres(){
@@ -510,20 +674,24 @@ function theatres(){
   <label>Minutes<input type="number" name="dur" value="90" min="15" step="15" required></label><button class="btn pri">Book on ${DAYS[ui.day]}</button></form></div>`}
 
 
-const TABS=[["overview","Overview",overview],["people","People",people],["requests","Holidays & requests",requests],["roster","Staff roster",roster],["beds","Beds",beds],["theatres","Theatres",theatres],["rules","Rules & codes",rules],["report","Report",report]];
+const TABS=[["overview","Overview",overview],["people","People",people],["requests","Holidays & requests",requests],["roster","Staff roster",roster],["overtime","Overtime",overtime],["approvals","Approvals",approvals],["portal","Staff portal",portal],["external","External",external],["beds","Beds",beds],["theatres","Theatres",theatres],["rules","Rules & codes",rules],["report","Report",report]];
 function render(){
   document.getElementById("sub").textContent=`Week of ${fmt(weekIso(0))} · demo data, saved in this browser`;
   document.getElementById("modelSel").value=S.model;
+  const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
+  bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
   document.getElementById("nav").innerHTML=TABS.map(([k,l])=>`<button class="${k===ui.tab?"on":""}" data-tab="${k}">${l}</button>`).join("");
   document.getElementById("main").innerHTML=TABS.find(t=>t[0]===ui.tab)[2]();
 }
 const norm=()=>S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={}});
 document.addEventListener("click",e=>{
   const old=document.getElementById("cmenu");if(old&&!e.target.closest("#cmenu"))old.remove();
-  const t=e.target.closest("[data-tab],[data-act],#reset,.rc[data-s]");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-act],#reset,#bell,.rc[data-s]");if(!t)return;
+  if(t.id==="bell"){ui.tab="overview";return render()}
   if(t.classList.contains("rc")){const s=S.staff.find(x=>x.id===t.dataset.s);if(t.classList.contains("lv")||isLocked(s,t.dataset.i))return;
     const m=document.createElement("div");m.id="cmenu";m.style.left=Math.min(e.clientX,innerWidth-240)+"px";m.style.top=Math.min(e.clientY,innerHeight-160)+"px";
-    m.innerHTML=`<button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="">–</button>`+codeDefs().map(k=>`<button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="${esc(k.c)}" title="${esc(k.label)}" style="${cstyle(k)}">${esc(k.c)}</button>`).join("");
+    const otv=otOf(s,t.dataset.i);
+    m.innerHTML=`<div style="grid-column:1/-1;font-size:11px;color:var(--mute);padding:2px 4px">Overtime ${fmtMin(otv)}</div><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="-15">−15m</button><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="15">+15m</button><span></span><button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="">–</button>`+codeDefs().map(k=>`<button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="${esc(k.c)}" title="${esc(k.label)}" style="${cstyle(k)}">${esc(k.c)}</button>`).join("");
     document.body.appendChild(m);return}
   if(t.closest("#cmenu")){const mm=document.getElementById("cmenu");if(mm)mm.remove()}
   if(t.id==="reset"){initDemo();ui.editing=null;return render()}
@@ -534,7 +702,22 @@ document.addEventListener("click",e=>{
   if(a==="tpl"){const m=document.getElementById("tplmsg-"+t.dataset.k),hd=COLS[t.dataset.k].replace(/ \([^)]*\)/g,"").split(", ").join(",");navigator.clipboard.writeText(hd).then(()=>m.textContent="Copied — paste into row 1 of a sheet.",()=>m.textContent=hd);return}
   if(a==="impcancel"){delete ui.imp[t.dataset.k];return render()}
   if(a==="impapply")return applyImport(t.dataset.k);
+  if(a==="apcopy"){const m=document.getElementById("apmsg");navigator.clipboard.writeText(apMsg(S.approvals.find(x=>x.id===t.dataset.a))).then(()=>m.textContent="Message copied.",()=>m.textContent="Copy was blocked by the viewer.");return}
+  if(a==="agcopy"){const ag=S.agencies.find(x=>x.id===t.dataset.id),m=document.getElementById("agmsg");
+    const txt=`To: ${ag.email}\nSubject: Staffing request\n\nWe would like to book:\n`+S.extBook.filter(b=>b.agency===ag.id&&b.status==="Requested").map(b=>`- ${fmt(b.date)} · ${wardName(b.ward)} · shift ${b.shift} · ${b.count} people (${b.qual} qualified, grade ${(S.wards.find(w=>w.id===b.ward)||{}).minGrade}+)`).join("\n")+"\n\nPlease confirm availability.";
+    navigator.clipboard.writeText(txt).then(()=>m.textContent="Email text copied.",()=>m.textContent="Copy was blocked by the viewer.");return}
   if(a==="autofill")autofill(ui.ward);
+  else if(a==="ot"){const o=S.overtime[t.dataset.s]||(S.overtime[t.dataset.s]={}),v=Math.min(1440,Math.max(0,(o[t.dataset.i]||0)+ +t.dataset.n));if(v)o[t.dataset.i]=v;else delete o[t.dataset.i]}
+  else if(a==="sendot"){const s=S.staff.find(x=>x.id===t.dataset.s),md=range(ui.otDay.slice(0,8)+"01",ui.otDay.slice(0,8)+"31").filter(i=>i.slice(0,7)===ui.otDay.slice(0,7));
+    S.approvals.push({id:"a"+Date.now(),staff:s.id,kind:"Overtime",title:"Overtime "+fmtMin(otIn(s,md)),detail:md.filter(i=>otOf(s,i)).map(i=>`${dayLabel(i)} ${fmtMin(otOf(s,i))}`).join(", "),status:"Sent",sent:todayIso,answered:"",comment:""})}
+  else if(a==="sendroster"){const n=sendRoster();ui.msg=`Sent ${n} roster approvals for ${wardName(ui.ward)}.`;ui.tab="approvals"}
+  else if(a==="apresend"){const x=S.approvals.find(v=>v.id===t.dataset.a);x.status="Sent";x.sent=todayIso;x.answered="";x.comment=""}
+  else if(a==="apdel")S.approvals=S.approvals.filter(v=>v.id!==t.dataset.a);
+  else if(a==="apans"){const x=S.approvals.find(v=>v.id===t.dataset.a),c=document.querySelector(`[data-cm="${t.dataset.a}"]`);x.status=t.dataset.v;x.answered=todayIso;x.comment=c?c.value.trim():""}
+  else if(a==="extsuggest"){const ag=S.agencies[0];suggestions().forEach((x,n)=>S.extBook.push({id:"x"+Date.now()+n,...x,agency:ag?ag.id:"",status:"Requested"}))}
+  else if(a==="bk"){const b=S.extBook.find(x=>x.id===t.dataset.b);b[t.dataset.f]=Math.max(t.dataset.f==="count"?1:0,b[t.dataset.f]+ +t.dataset.n);if(b.qual>b.count)b.qual=b.count}
+  else if(a==="delbook")S.extBook=S.extBook.filter(x=>x.id!==t.dataset.b);
+  else if(a==="delagency")S.agencies=S.agencies.filter(x=>x.id!==t.dataset.id);
   else if(a==="clearward")wardStaff(ui.ward).forEach(s=>{if(!S.locked[s.id])viewDates().forEach(i=>{if(!isLocked(s,i))delete S.roster[s.id][i]})});
   else if(a==="view"){ui.view=t.dataset.v;ui.msg=""}
   else if(a==="nav"){+t.dataset.n?shiftAnchor(+t.dataset.n):ui.anchor=weekIso(0);ui.msg=""}
@@ -570,8 +753,10 @@ document.addEventListener("change",e=>{
   if(d.imp){const f=t.files[0];if(!f)return;const k=d.imp;
     readFile(f).then(rows=>{ui.imp[k]=Object.assign({name:f.name},k==="people"?buildPeople(rows):buildRequests(rows));render()}).catch(x=>{ui.imp[k]={name:f.name,err:"Could not read file: "+x.message,items:[],errs:[]};render()});return}
   if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="D"}));save();return render()}
-  const ui2={wardSel:"ward",groupSel:"group",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
+  const ui2={wardSel:"ward",groupSel:"group",roleSel:"role",pr:"pr",ow:"ow",otDay:"otDay",afSel:"af",asSel:"asStaff",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
   if(ui2){ui[ui2]=ui2==="day"?+t.value:t.value;return render()}
+  if(d.bf){const b=S.extBook.find(x=>x.id===d.b);b[d.bf]=t.value;save();return render()}
+  if(d.warn){S.warn[d.warn]=Math.max(0,+t.value||0);save();return render()}
   if(d.lk){S.lockPast=t.checked;save();return render()}
   if(d.rep){ui.rep[d.rep]=t.value;return render()}
   if(d.sec){ui.rep.secs[d.sec]=t.checked?1:0;return render()}
@@ -581,8 +766,11 @@ document.addEventListener("change",e=>{
 });
 document.addEventListener("submit",e=>{
   e.preventDefault();const f=new FormData(e.target),id=e.target.id,num=k=>Math.max(0,+f.get(k)||0);
-  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
+  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),role:f.get("role"),grade:+f.get("grade")||3,maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
     if(ui.editing==="new")S.staff.push({id:"s"+Date.now(),...o});else Object.assign(S.staff.find(s=>s.id===ui.editing),o);ui.editing=null;norm()}
+  if(id==="addAgency")S.agencies.push({id:"ag"+Date.now(),name:f.get("name").trim(),email:f.get("email").trim(),rate:num("rate")});
+  if(id==="addBooking")S.extBook.push({id:"x"+Date.now(),ward:f.get("ward"),date:f.get("date"),shift:f.get("shift"),count:Math.max(1,num("count")),qual:Math.min(num("qual"),Math.max(1,num("count"))),agency:f.get("agency"),status:"Requested"});
+  if(id==="portalReq"){const from=f.get("from");S.requests.push({id:"r"+Date.now(),staff:ui.asStaff,type:f.get("type"),from,to:f.get("to")<from?from:f.get("to"),prio:1,shift:"",note:f.get("note").trim(),status:"Pending"})}
   if(id==="addGroup")S.groups.push({id:"g"+Date.now(),name:f.get("name").trim(),together:true});
   if(id==="addReq"){const from=f.get("from"),to=f.get("to")<from?from:f.get("to");S.requests.push({id:"r"+Date.now(),staff:f.get("staff"),type:f.get("type"),from,to,prio:num("prio")||1,shift:f.get("shift"),note:f.get("note").trim(),status:"Pending"})}
   if(id==="addSeason"){const from=f.get("from");S.seasons.push({id:"z"+Date.now(),name:f.get("name").trim(),from,to:f.get("to")<from?from:f.get("to"),cap:num("cap")||25});ui.season=S.seasons[S.seasons.length-1].id}
