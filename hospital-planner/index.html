@@ -936,6 +936,27 @@ function mine(){
   ${nx.map(i=>{const c=cellCode(s,i),k=code(c);return `<tr><td>${dayLabel(i)}${i===todayIso?" <span class='pill p-ok'>vandaag</span>":""}</td><td>${c?`<span class="pill" style="${cstyle(k)}">${esc(c)}</span> ${k?esc(k.label):""}`:"<span class='mini'>vrij</span>"}</td><td class="mini">${k&&k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":""}</td><td class="mini">${mates(i,c).join(", ")}</td></tr>`}).join("")}</table></div>
   ${vs.length?`<p class="note">⚠ ${vs.length} regel(s) in je rooster zijn niet in orde — bespreek met je hoofdverpleegkundige.</p>`:""}
   <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="team">Team-rooster</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
+function ratio(){
+  const adj=ui.rAdj||0,days=[...Array(7).keys()],sh=base();
+  const occAt=(w,d)=>adj===100?w.beds:Math.min(w.beds,Math.round(proj(w,d)*(1+adj/100)));
+  const nd=(w,o,c)=>Math.max(1,Math.ceil(o/(c==="N"?w.ratio*1.5:w.ratio)));
+  const cell=(w,d,c)=>{const i=addDays(todayIso,d),o=occAt(w,d),n=nd(w,o,c),h=have(w,i,c),r=h?o/h:o,tr=c==="N"?w.ratio*1.5:w.ratio;return {i,o,n,h,r,tr,gap:n-h}};
+  let tot={need:0,have:0,gap:0,sur:0};
+  const wards=S.wards.map(w=>{const cs=days.map(d=>sh.map(({c})=>cell(w,d,c)));const flat=cs.flat();const g=flat.reduce((t,x)=>t+Math.max(0,x.gap),0),sp=flat.reduce((t,x)=>t+Math.max(0,-x.gap),0);
+    tot.need+=flat.reduce((t,x)=>t+x.n,0);tot.have+=flat.reduce((t,x)=>t+Math.min(x.h,x.n),0);tot.gap+=g;tot.sur+=sp;return {w,cs,g,sp}});
+  const worst=wards.map(x=>({w:x.w,m:Math.max(...x.cs.flat().map(c=>c.gap))})).sort((a,b)=>b.m-a.m)[0];
+  const col=x=>x.gap>0?(x.gap>1?"bad":"warn"):x.gap<0?"info":"ok";
+  const adjSel=[[0,"Verwacht"],[10,"+10%"],[20,"+20%"],[100,"Alle bedden bezet"]].map(([v,l])=>`<button class="btn ${adj===v?"on":""}" data-act="radj" data-n="${v}">${l}</button>`).join("");
+  const beds=S.wards.reduce((t,w)=>t+w.beds,0),occ=S.wards.reduce((t,w)=>t+w.occ,0);
+  return `<div class="tools"><span class="seg">${adjSel}</span><span class="note" style="margin:0">Scenario voor de komende 7 dagen. Verwacht = huidige bezetting + (opnames − ontslagen) per dag.</span></div>
+  <div class="grid kpis"><div class="card kpi"><div class="l">Bedden bezet nu</div><div class="v">${occ}/${beds} <span class="mini">(${pct(occ,beds)}%)</span></div></div>
+  <div class="card kpi"><div class="l">Diensten onderbezet (7 d)</div><div class="v ${tot.gap?"bad":"ok"}">${wards.reduce((t,x)=>t+x.cs.flat().filter(c=>c.gap>0).length,0)}</div></div>
+  <div class="card kpi"><div class="l">Extra verpleegkundigen nodig</div><div class="v ${tot.gap?"bad":"ok"}">${tot.gap}</div><div class="s">som over alle diensten</div></div>
+  <div class="card kpi"><div class="l">Overschot</div><div class="v">${tot.sur}</div><div class="s">kan naar tekort-afdelingen</div></div></div>
+  ${wards.map(({w,cs,g,sp})=>`<div class="card" style="margin-top:14px"><h2>${esc(w.name)} <span class="mini">· ${w.occ}/${w.beds} bezet (${pct(w.occ,w.beds)}%) · norm 1 per ${w.ratio} (nacht 1 per ${w.ratio*1.5}) · ${g?`<b style="color:var(--bad)">${g} extra nodig</b>`:"<b style='color:var(--ok)'>voldoende bezet</b>"}${sp?` · ${sp} overschot`:""}</span></h2>
+   <div class="scroll"><table><tr><th>Dag</th><th class="c">Bedden bezet</th>${sh.map(b=>`<th class="c">${b.label}<div class="mini">aanwezig / nodig · pat./vpk</div></th>`).join("")}</tr>
+   ${days.map((d,k)=>{const o=occAt(w,d);return `<tr><td>${dayLabel(addDays(todayIso,d))}</td><td class="c"><span class="pill p-${tone(pct(o,w.beds))}">${o}/${w.beds} · ${pct(o,w.beds)}%</span></td>${cs[k].map(x=>`<td class="c"><span class="pill p-${col(x)==="info"?"ok":col(x)}" title="${x.gap>0?"Tekort van "+x.gap:x.gap<0?"Overschot van "+(-x.gap):"Precies genoeg"}">${x.h}/${x.n}</span> <span class="mini">${x.r.toFixed(1)} ${x.r>x.tr?"⚠":""}</span>${x.gap>0?` <b style="color:var(--bad)">−${x.gap}</b>`:x.gap<0?` <span class="mini">+${-x.gap}</span>`:""}</td>`).join("")}</tr>`}).join("")}</table></div></div>`).join("")}
+  <p class="note">Nodig = bezette bedden ÷ norm (patiënten per verpleegkundige), naar boven afgerond, minimaal 1. Pat./vpk = patiënten per aanwezige verpleegkundige; ⚠ = boven de norm (${worst&&worst.m>0?"grootste tekort: "+esc(worst.w.name):"geen tekorten"}). Bedden en bezetting stel je in bij <a data-tab="floor" style="cursor:pointer;text-decoration:underline">Werkvloer</a> en Afdelingen.</p>`}
 function team(){
   const me=S.staff.find(x=>x.id===ui.asStaff);if(!me)return "";const w=S.wards.find(x=>x.id===me.ward)||S.wards[0];
   const span=ui.tSpan||14,off=ui.tOff||0,from=addDays(weekIso(0),off*7),days=range(from,addDays(from,span-1));
@@ -971,7 +992,7 @@ function fairness(){
   :`<div class="scroll"><table><tr><th>Naam</th><th>Afdeling</th><th class="c">Nachten</th><th class="c">Avonden</th><th class="c">Weekenddiensten</th><th class="c">Uren</th><th class="c">Overwerk</th></tr>
    ${rowsH.map(x=>`<tr><td>${esc(x.s.name)}</td><td>${esc(wardName(x.s.ward))}</td><td class="c"><span class="pill p-${tone(x.n,a.n)}">${x.n}</span></td><td class="c"><span class="pill p-${tone(x.e,a.e)}">${x.e}</span></td><td class="c"><span class="pill p-${tone(x.we,a.we)}">${x.we}</span></td><td class="c">${x.h}</td><td class="c">${x.ot?fmtMin(x.ot):"–"}</td></tr>`).join("")}
    <tr><td><b>Gemiddelde</b></td><td></td><td class="c">${a.n.toFixed(1)}</td><td class="c">${a.e.toFixed(1)}</td><td class="c">${a.we.toFixed(1)}</td><td class="c">${Math.round(a.h)}</td><td></td></tr></table></div>`}</div>`}
-const TABS=[["team","Team-rooster",team],["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
+const TABS=[["ratio","Bezetting & ratio",ratio],["team","Team-rooster",team],["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
   ui.persona=ui.persona||(localStorage.getItem("hp-persona")||"head");const NU=ui.persona==="nurse";
   if(!S.staff.some(s=>s.id===ui.asStaff))ui.asStaff=(S.staff[0]||{}).id;
@@ -995,7 +1016,7 @@ function renderIn(){
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
   bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
-  const HEAD=["dagstart","roster","requests","approvals","floor","kosten","fair","more"],NURSE=["mine","team","portal","open","fair"];
+  const HEAD=["dagstart","ratio","roster","requests","approvals","floor","kosten","fair","more"],NURSE=["mine","team","ratio","portal","open","fair"];
   const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open","team"].includes(k)&&k!=="more"||k==="more");
   if(!allowed.includes(ui.tab))ui.tab=ui.persona==="nurse"?"mine":"dagstart";
   const lab={portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
@@ -1079,6 +1100,7 @@ document.addEventListener("click",e=>{
   else if(a==="offeraccept"){const o=(S.offers||[]).find(x=>x.id===t.dataset.id);if(o){(S.roster[o.staff]=S.roster[o.staff]||{})[o.date]=o.shift;o.status="Ingeroosterd";S.offers=S.offers.filter(x=>x===o||!(x.ward===o.ward&&x.date===o.date&&x.shift===o.shift&&false))}}
   else if(a==="tspan")ui.tSpan=+t.dataset.n
   else if(a==="toff"){const n=+t.dataset.n;ui.tOff=n?(ui.tOff||0)+n*Math.max(1,(ui.tSpan||14)/7):0}
+  else if(a==="radj")ui.rAdj=+t.dataset.n
   else if(a==="fmode")ui.floorMode=t.dataset.v
   else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
