@@ -356,9 +356,9 @@ function requests(){
   <div class="tools"><label>Status <select id="rs"><option value="">Alle</option>${["Pending","Approved","Denied"].map(x=>`<option value="${x}" ${ui.rs===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label></div>
   <div class="scroll"><table><tr><th>Persoon</th><th>Soort</th><th>Van – tot</th><th class="c">Wens #</th><th>Details</th><th>Status</th><th></th></tr>
   ${list.map(r=>`<tr><td>${esc(staffName(r.staff))}<div class="mini">${esc(wardName((S.staff.find(s=>s.id===r.staff)||{}).ward))}</div></td><td>${nl(r.type)}</td><td>${fmt(r.from)} – ${fmt(r.to)}</td><td class="c">${r.type==="Holiday"?r.prio:""}</td>
-  <td class="mini" style="white-space:normal">${r.shift?"Dienst "+r.shift+" ":""}${esc(r.note)}</td>
+  <td class="mini" style="white-space:normal">${r.shift?"Dienst "+r.shift+" ":""}${esc(r.note)}${r.reply?`<div class="mini">📝 Motivering: ${esc(r.reply)}</div>`:""}</td>
   <td><span class="pill p-${r.status==="Approved"?"ok":r.status==="Denied"?"bad":"warn"}">${nl(r.status)}</span>${r.status!=="Denied"&&overCap(r)?` <span class="pill p-bad" title="Goedkeuren overschrijdt het seizoenslimiet">boven limiet</span>`:""}</td>
-  <td><button class="btn" data-act="req" data-v="Approved" data-r="${r.id}">Goedkeuren</button> <button class="btn" data-act="req" data-v="Denied" data-r="${r.id}">Afwijzen</button> <button class="x" data-act="req" data-v="del" data-r="${r.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">Geen verzoeken.</td></tr>`}</table></div>
+  <td><button class="btn" data-act="req" data-v="Approved" data-r="${r.id}">Goedkeuren</button> <button class="btn" data-act="req" data-v="Denied" data-r="${r.id}">Afwijzen</button> <input data-rn="${r.id}" value="${esc(r.reply||"")}" placeholder="Motivering (optioneel)" style="width:170px"> <button class="x" data-act="req" data-v="del" data-r="${r.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">Geen verzoeken.</td></tr>`}</table></div>
   <form class="form" id="addReq" style="margin-top:12px"><label>Persoon<select name="staff">${S.staff.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>
   <label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
   <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label>
@@ -676,13 +676,13 @@ function portalBase(){
   <div class="grid two" style="margin-top:0"><div class="card"><h2>${esc(s.name)}</h2><div class="mini">${nl(s.role)} · Niveau ${s.grade} (${GRADES[s.grade]}) · ${esc(wardName(s.ward))} · ${esc(groupName(s.group))}<br>${esc(s.email)} · ${esc(s.phone)}</div>
   <h2 style="margin-top:12px">Wacht op uw goedkeuring (${todo.length})</h2>
   ${todo.map(a=>`<div class="card" style="margin-bottom:8px"><b>${esc(a.title)}</b> <span class="mini">· ${nl(a.kind)} · verstuurd ${fmt(a.sent)}</span><div class="mini" style="margin:4px 0;white-space:normal">${esc(a.detail)}</div>
-  <div class="tools" style="margin:0"><input data-cm="${a.id}" placeholder="Opmerking (optioneel)" style="flex:1"><button class="btn pri" data-act="apans" data-a="${a.id}" data-v="Approved">Goedkeuren</button><button class="btn" data-act="apans" data-a="${a.id}" data-v="Declined">Weigeren</button></div></div>`).join("")||`<p class="mini">Niets om goed te keuren.</p>`}
+  <div class="tools" style="margin:0"><input data-cm="${a.id}" placeholder="Motivering / opmerking (optioneel)" style="flex:1"><button class="btn pri" data-act="apans" data-a="${a.id}" data-v="Approved">Goedkeuren</button><button class="btn" data-act="apans" data-a="${a.id}" data-v="Declined">Weigeren</button></div></div>`).join("")||`<p class="mini">Niets om goed te keuren.</p>`}
   <h2 style="margin-top:12px">Beantwoord</h2>${mine.filter(a=>a.status!=="Sent").map(a=>`<div class="mini">${a.status==="Approved"?"✓":"✗"} ${esc(a.title)} — ${nl(a.status)} ${a.answered?fmt(a.answered):""} ${esc(a.comment)}</div>`).join("")||`<p class="mini">–</p>`}</div>
   <div class="card"><h2>Mijn komende 14 dagen</h2><div style="display:flex;flex-wrap:wrap;gap:4px">${dts.map(i=>{const c=cellCode(s,i),k=code(c);return `<div style="width:52px;text-align:center;border-radius:6px;padding:3px 0;${cstyle(k)}${k?"":";border:1px solid var(--line)"}"><div class="mini" style="font-size:10px">${DAYS[dowOf(i)]} ${+i.slice(8)}</div><b>${c||"–"}</b></div>`}).join("")}</div>
   <h2 style="margin-top:12px">Mijn overwerk deze maand</h2><p>${fmtMin(otIn(s,md))} <span class="mini">(limiet ${S.warn.otMonthH} u)</span></p>
   <h2>Verlof of wens aanvragen</h2><form class="form" id="portalReq"><label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
   <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label><label>Notitie<input name="note"></label><button class="btn pri">Versturen</button></form>
-  <h2 style="margin-top:12px">Mijn verzoeken</h2>${myReq.map(r=>`<div class="mini">${nl(r.type)} ${fmt(r.from)} – ${fmt(r.to)} · <b>${nl(r.status)}</b> ${esc(r.note)}</div>`).join("")||`<p class="mini">–</p>`}</div></div>`}
+  <h2 style="margin-top:12px">Mijn verzoeken</h2>${myReq.map(r=>`<div class="mini">${nl(r.type)} ${fmt(r.from)} – ${fmt(r.to)} · <b>${nl(r.status)}</b> ${esc(r.note)}${r.reply?`<div>📝 Reactie planner: ${esc(r.reply)}</div>`:""}</div>`).join("")||`<p class="mini">–</p>`}</div></div>`}
 
 /* ---------- external resources ---------- */
 function suggestions(){
@@ -757,8 +757,8 @@ function proposalsMgr(){
   return `<div class="card" style="margin-top:14px"><h2>Roosterwijzigingen en ruilverzoeken</h2><div class="scroll"><table><tr><th>Wijziging</th><th>Door</th><th>Status</th><th>Controle</th><th></th></tr>
   ${list.map(p=>{const live=p.status==="Verstuurd"||p.status==="Wacht op planner",sm=live?simulate(p.edits):null;
    return `<tr><td style="white-space:normal;max-width:420px">${esc(p.text)}</td><td>${p.by==="planner"?"Planner":esc(staffName(p.by))}</td>
-   <td><span class="pill p-${p.status==="Toegepast"?"ok":p.status==="Geweigerd"?"bad":"warn"}">${p.status}</span></td><td class="mini" style="white-space:normal">${sm?(sm.ok?"✓ klopt":"⚠ "+esc(sm.issues.join(" · "))):""}</td>
-   <td style="white-space:nowrap">${p.status==="Wacht op planner"?`<button class="btn pri" data-act="propok" data-id="${p.id}">Goedkeuren</button> <button class="btn" data-act="propno" data-id="${p.id}">Afwijzen</button>`:p.status==="Verstuurd"?`<button class="btn" data-act="propdel" data-id="${p.id}">Intrekken</button>`:`<button class="x" data-act="propdel" data-id="${p.id}">×</button>`}</td></tr>`}).join("")||`<tr><td colspan="5">Nog geen verzonden wijzigingen of ruilverzoeken.</td></tr>`}</table></div></div>`}
+   <td><span class="pill p-${p.status==="Toegepast"?"ok":p.status==="Geweigerd"?"bad":"warn"}">${p.status}</span></td><td class="mini" style="white-space:normal">${sm?(sm.ok?"✓ klopt":"⚠ "+esc(sm.issues.join(" · "))):""}${S.approvals.filter(a=>a.prop===p.id&&a.comment).map(a=>`<div>💬 ${esc(staffName(a.staff))}: ${esc(a.comment)}</div>`).join("")}${p.note?`<div>📝 Planner: ${esc(p.note)}</div>`:""}</td>
+   <td style="white-space:nowrap">${p.status==="Wacht op planner"?`<input data-pn="${p.id}" placeholder="Motivering (optioneel)" style="width:190px;margin-bottom:4px"><br><button class="btn pri" data-act="propok" data-id="${p.id}">Goedkeuren</button> <button class="btn" data-act="propno" data-id="${p.id}">Afwijzen</button>`:p.status==="Verstuurd"?`<button class="btn" data-act="propdel" data-id="${p.id}">Intrekken</button>`:`<button class="x" data-act="propdel" data-id="${p.id}">×</button>`}</td></tr>`}).join("")||`<tr><td colspan="5">Nog geen verzonden wijzigingen of ruilverzoeken.</td></tr>`}</table></div></div>`}
 function simState(s){
   const sim=ui.sim,dts=range(todayIso,addDays(todayIso,13)),mine=dts.filter(i=>cellRaw(s.id,i)&&!leaveAt(s,i));
   if(!mine.includes(sim.mine))sim.mine=mine[0]||"";
@@ -783,7 +783,7 @@ function simCard(){
   ${sim.act==="move"?`<label>Nieuwe dag<select data-sim="to">${free.map(i=>`<option value="${i}" ${i===sim.to?"selected":""}>${DAYS[dowOf(i)]} ${esc(dayLabel(i))}</option>`).join("")}</select></label>`:""}</div>
   ${sm?`<div style="margin-top:10px">${simBadge(sm)} <span class="mini">${esc(proposalText(ed))}</span>${sm.ok?"":`<ul class="alerts" style="margin-top:6px">${sm.issues.map(x=>`<li class="a-bad">${esc(x)}</li>`).join("")}</ul>`}</div>`:`<p class="mini">Geen geldige keuze mogelijk.</p>`}
   <div class="tools" style="margin:10px 0 0"><button class="btn pri" data-act="simsubmit" ${sm&&sm.ok?"":"disabled"}>Verzoek indienen</button><span class="note" style="margin:0">${esc(ui.simMsg||"Een collega moet akkoord gaan; daarna keurt de planner het goed.")}</span></div>`:`<p class="mini">Je hebt de komende 14 dagen geen diensten om te wisselen.</p>`}
-  ${myProps.length?`<h2 style="margin-top:12px">Mijn wijzigingsverzoeken</h2>${myProps.map(p=>`<div class="mini">${esc(p.text)} — <b>${p.status}</b></div>`).join("")}`:""}</div>`}
+  ${myProps.length?`<h2 style="margin-top:12px">Mijn wijzigingsverzoeken</h2>${myProps.map(p=>`<div class="mini">${esc(p.text)} — <b>${p.status}</b>${p.note?`<div>📝 Reactie planner: ${esc(p.note)}</div>`:""}${S.approvals.filter(a=>a.prop===p.id&&a.comment).map(a=>`<div>💬 ${esc(staffName(a.staff))}: ${esc(a.comment)}</div>`).join("")}</div>`).join("")}`:""}</div>`}
 
 
 /* ---------- kosten ---------- */
@@ -1165,7 +1165,7 @@ document.addEventListener("click",e=>{
   else if(a==="cancel")ui.editing=null;
   else if(a==="delperson"){S.staff=S.staff.filter(s=>s.id!==t.dataset.s);delete S.roster[t.dataset.s];S.requests=S.requests.filter(r=>r.staff!==t.dataset.s);ui.editing=null}
   else if(a==="delgroup"){S.groups=S.groups.filter(g=>g.id!==t.dataset.id);S.staff.forEach(s=>{if(s.group===t.dataset.id)s.group=""})}
-  else if(a==="req"){const r=S.requests.find(x=>x.id===t.dataset.r);if(t.dataset.v==="del")S.requests=S.requests.filter(x=>x!==r);else r.status=t.dataset.v}
+  else if(a==="req"){const r=S.requests.find(x=>x.id===t.dataset.r);if(t.dataset.v==="del")S.requests=S.requests.filter(x=>x!==r);else{const n=document.querySelector(`[data-rn="${t.dataset.r}"]`);if(n)r.reply=n.value.trim();r.status=t.dataset.v}}
   else if(a==="delseason"){S.seasons=S.seasons.filter(x=>x.id!==t.dataset.id);ui.season=S.seasons[0].id}
   else if(a==="delcode")S.custom=S.custom.filter(c=>c.c!==t.dataset.c);
   else if(a==="applydef")S.staff.forEach(s=>Object.assign(s,S.defaults));
@@ -1183,8 +1183,8 @@ document.addEventListener("click",e=>{
   else if(a==="costundo"){S.roster=JSON.parse(ui.undo);ui.undo="";ui.msg="Ongedaan gemaakt."}
   else if(a==="propdel"){const id=t.dataset.id;S.proposals=S.proposals.filter(x=>x.id!==id);S.approvals=S.approvals.filter(x=>x.prop!==id)}
   else if(a==="propsend"){const l=S.proposals.filter(x=>x.status==="Concept");l.forEach(x=>sendProposal(x));ui.msg=`${l.length} wijziging(en) verstuurd naar de betrokken medewerkers.`}
-  else if(a==="propok"){const x=S.proposals.find(v=>v.id===t.dataset.id);applyProposal(x)}
-  else if(a==="propno"){const x=S.proposals.find(v=>v.id===t.dataset.id);x.status="Geweigerd"}
+  else if(a==="propok"){const x=S.proposals.find(v=>v.id===t.dataset.id),n=document.querySelector(`[data-pn="${t.dataset.id}"]`);x.note=n?n.value.trim():"";x.decided=todayIso;applyProposal(x)}
+  else if(a==="propno"){const x=S.proposals.find(v=>v.id===t.dataset.id),n=document.querySelector(`[data-pn="${t.dataset.id}"]`);x.note=n?n.value.trim():"";x.decided=todayIso;x.status="Geweigerd"}
   else if(a==="simsubmit"){const s=staffById(ui.asStaff),st=simState(s);if(st.ed.length&&simulate(st.ed).ok){addProposal(st.ed,s.id);const p=S.proposals[S.proposals.length-1];sendProposal(p,s.id);ui.simMsg=p.status==="Verstuurd"?"Verzoek ingediend: de collega moet eerst akkoord gaan.":"Verzoek ingediend: wacht op goedkeuring van de planner."}}
   else if(a==="genrooms"){const id=t.dataset.id,w=S.wards.find(x=>x.id===id);if(S.rooms.some(r=>r.ward===id)){ui.wmsg="Deze afdeling heeft al kamers."}else{let left=w.beds,occ=w.occ,n=1;while(left>0){const b=Math.min(4,left);const o=Math.min(b,occ);S.rooms.push({id:"r"+Date.now()+n,ward:id,num:String(S.wards.findIndex(x=>x.id===id)+1)+String(n).padStart(2,"0"),sex:"Alle",active:true,type:b===1?"Eenpersoonskamer":b===2?"Tweepersoonskamer":"Meerpersoonskamer",beds:b,occ:o,note:""});left-=b;occ-=o;n++}}}
   else if(a==="delroom"){const r=S.rooms.find(x=>x.id===t.dataset.id);S.rooms=S.rooms.filter(x=>x!==r);syncRooms(r.ward)}
