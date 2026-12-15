@@ -1266,7 +1266,12 @@ function renderIn(){
   document.getElementById("sub").textContent=`Week van ${fmt(weekIso(0))} · demodata, opgeslagen in deze browser`;
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
-  bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
+  bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} kritiek, ${wr} waarschuwingen — klik voor het overzicht`;bell.style.display=ui.persona==="nurse"?"none":"";
+  {let wp=document.getElementById("wpanel");if(!wp){wp=document.createElement("div");wp.id="wpanel";document.body.appendChild(wp)}
+   const SEV={critical:["Kritiek","#d9534f"],warning:["Waarschuwingen","#e0a526"],info:["Ter info","#2a9bbd"]};
+   wp.style.cssText=ui.wopen&&ui.persona!=="nurse"?"position:fixed;inset:0;z-index:60;background:rgba(20,30,40,.35);display:flex;justify-content:flex-end":"display:none";
+   wp.innerHTML=ui.wopen&&ui.persona!=="nurse"?`<div style="width:min(460px,100%);height:100%;overflow:auto;background:#fff;box-shadow:-6px 0 24px rgba(0,0,0,.2);padding:16px" data-wp="in"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Waarschuwingen (${wn.length})</h2><button class="btn" data-act="wclose">Sluiten ✕</button></div>
+   ${["critical","warning","info"].map(s=>{const l=wn.filter(x=>x.sev===s);return l.length?`<h3 style="margin:14px 0 6px;color:${SEV[s][1]}">${SEV[s][0]} (${l.length})</h3><ul class="alerts" style="margin:0">${l.map(x=>`<li class="a-${s==="critical"?"bad":s==="warning"?"warn":"ok"}"><span class="sev ${s}"></span>${esc(x.txt)}<a data-tab="${x.tab}">${TABLBL[x.tab]||x.tab} openen →</a></li>`).join("")}</ul>`:""}).join("")||`<p class="mini">Geen waarschuwingen. 👍</p>`}</div>`:""}
   const HEAD=["dagstart","ratio","roster","requests","approvals","floor","kosten","fair","rules","more"],NURSE=["mine","team","floor","ratio","portal","open","fair","spelregels"];
   const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open","team","spelregels"].includes(k)&&k!=="more"||k==="more");
   if(!allowed.includes(ui.tab))ui.tab=ui.persona==="nurse"?"mine":"dagstart";
@@ -1286,10 +1291,13 @@ const norm=()=>{if(!S.roomsSeeded){S.roomsSeeded=1;seedRooms()}
     S.requests.forEach(r=>{if(r.shift==="E")r.shift="A"});(S.extBook||[]).forEach(b=>{if(b.shift==="E")b.shift="A"});
     (S.proposals||[]).forEach(p=>(p.edits||[]).forEach(e=>{if(e.from==="E")e.from="A";if(e.to==="E")e.to="A"}))}
   S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={};if(s.minShiftGap==null)s.minShiftGap=S.defaults.minShiftGap})};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ui.wopen){ui.wopen=false;render()}});
 document.addEventListener("click",e=>{
+  if(e.target.id==="wpanel"){ui.wopen=false;return render()}
   const old=document.getElementById("cmenu");if(old&&!e.target.closest("#cmenu"))old.remove();
   const t=e.target.closest("[data-tab],[data-act],#reset,#bell,.rc[data-s]");if(!t)return;
-  if(t.id==="bell"){ui.tab="overview";return render()}
+  if(t.id==="bell"){ui.wopen=!ui.wopen;return render()}
+  if(t.dataset.act==="wclose"){ui.wopen=false;return render()}
   if(t.classList.contains("rc")){const s=S.staff.find(x=>x.id===t.dataset.s);if(t.classList.contains("lv")||isLocked(s,t.dataset.i))return;
     const m=document.createElement("div");m.id="cmenu";m.style.left=Math.min(e.clientX,innerWidth-240)+"px";m.style.top=Math.min(e.clientY,innerHeight-160)+"px";
     const otv=otOf(s,t.dataset.i);
@@ -1297,7 +1305,7 @@ document.addEventListener("click",e=>{
     document.body.appendChild(m);return}
   if(t.closest("#cmenu")){const mm=document.getElementById("cmenu");if(mm)mm.remove()}
   if(t.id==="reset"){initDemo();ui.editing=null;return render()}
-  if(t.dataset.tab){ui.tab=t.dataset.tab;return render()}
+  if(t.dataset.tab){ui.tab=t.dataset.tab;ui.wopen=false;return render()}
   const a=t.dataset.act;
   if(a==="print"){try{window.print()}catch(x){}const m=document.getElementById("repmsg");if(m)m.textContent="Als er niets openging, blokkeert deze weergave het printen — gebruik 'Kopieer als tekst' of de printfunctie van je browser.";return}
   if(a==="pdf"){exportPdf("report","repmsg");return}
