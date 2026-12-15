@@ -129,7 +129,7 @@ function demo(){
     const id="s"+n,f=first[n%first.length],l=last[(n*7)%last.length];
     const role=[14,15].includes(n)?"Doctor":[30,31].includes(n)?"Support staff":n%6===5?"Care assistant":"Nurse";
     const grade=role==="Doctor"?(n===14?4:5):role==="Support staff"?(n===30?2:3):role==="Care assistant"?(n%12===5?1:2):[3,3,4,2,3,4,3,4][n%8];
-    staff.push({id,role,grade,rate:defRate({role,grade}),name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","E","N"],offDays:[],note:""});
+    staff.push({id,role,grade,rate:defRate({role,grade}),name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","A","N"],offDays:[],note:""});
     roster[id]={};n++;}});
   Object.assign(staff[3],{allowed:["D"],offDays:[5,6],note:"Alleen dagdiensten, geen weekenden"});
   Object.assign(staff[7],{maxDay:8,maxWeek:30,note:"Parttime (max 30 u/week)"});
@@ -149,8 +149,8 @@ function demo(){
     {c:"R",label:"Vrije dag (aangevraagd)",kind:"absence",credit:8,color:"#7a8696"},
     {c:"S",label:"Ziekteverlof",kind:"absence",credit:8,color:"#d9534f"},
     {c:"T",label:"Opleiding",kind:"work",start:9,end:17,covers:[],color:"#a05bd0"},
-    {c:"LD",label:"Lange dag",kind:"work",start:7,end:19,covers:["D","E"],color:"#d4568b"},
-    {c:"DD",label:"Dubbele dienst",kind:"work",start:7,end:23,covers:["D","E"],color:"#c4302b"}];
+    {c:"LD",label:"Lange dag",kind:"work",start:7,end:19,covers:["D","A"],color:"#d4568b"},
+    {c:"DD",label:"Dubbele dienst",kind:"work",start:7,end:23,covers:["D","A"],color:"#c4302b"}];
   const seasons=[{id:"z1",name:"Kerst & Nieuwjaar",from:"2026-12-21",to:"2027-01-04",cap:25},{id:"z2",name:"Zomer 2027",from:"2027-07-01",to:"2027-08-31",cap:30}];
   const cases=[
     {id:"c1",or:0,day:0,start:480,dur:150,label:"Heupprothese",surgeon:"Dr. Visser"},{id:"c2",or:0,day:0,start:660,dur:120,label:"Knie-arthroscopie",surgeon:"Dr. Visser"},
@@ -177,9 +177,11 @@ const ui={cw:"",opt:null,undo:"",role:"",pr:"",ow:"",otDay:todayIso,af:"",asStaf
 const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 /* ---------- codes & rules ---------- */
-const BASE3=[{c:"D",label:"Dag",start:7,end:15,color:"#2a9bbd"},{c:"E",label:"Avond",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Nacht",start:23,end:31,color:"#7a6cf0"}];
+const BASE3=[{c:"D",label:"Dag",start:7,end:15,color:"#2a9bbd"},{c:"A",label:"Avond",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Nacht",start:23,end:31,color:"#7a6cf0"}];
 const BASE2=[{c:"D",label:"Dag",start:7,end:19,color:"#2a9bbd"},{c:"N",label:"Nacht",start:19,end:31,color:"#7a6cf0"}];
-const base=()=>(S.model===2?BASE2:BASE3).map(b=>({...b,kind:"work",covers:[b.c],builtin:true}));
+const fmtH=h=>{h=((h%24)+24)%24;let m=Math.round(h*60),hh=Math.floor(m/60)%24;return pad(hh)+":"+pad(m%60)},hhmm=h=>fmtH(h).replace(":","");
+const toH=v=>{const m=String(v||"").match(/^(\d{1,2}):(\d\d)/);return m?+m[1]+ +m[2]/60:null};
+const base=()=>(S.model===2?BASE2:BASE3).map(b=>{const o=((S.times||{})[S.model]||{})[b.c];return {...b,start:o?o[0]:b.start,end:o?o[1]:b.end,kind:"work",covers:[b.c],builtin:true}});
 const codeDefs=()=>base().concat(S.custom);
 const code=c=>codeDefs().find(x=>x.c===c)||(c?{c,label:c,kind:"absence",credit:0,covers:[],color:"#888"}:null);
 const hrs=k=>k&&k.kind==="work"?k.end-k.start:0;
@@ -326,7 +328,7 @@ function people(){
   <form class="form" id="addGroup" style="margin-top:10px"><label>Nieuwe groep<input name="name" required placeholder="bijv. Team D"></label><button class="btn">Groep toevoegen</button></form></div>`}
 
 function personForm(){
-  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",role:"Nurse",grade:3,rate:28,...S.defaults,allowed:["D","E","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
+  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",role:"Nurse",grade:3,rate:28,...S.defaults,allowed:["D","A","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
   if(!s)return "";
   const n=(k,l,min=0)=>`<label>${l}<input type="number" name="${k}" min="${min}" value="${s[k]}"></label>`;
   return `<form class="card" id="personForm" style="margin-bottom:14px;border-color:var(--accent)"><h2>${s.id?"Bewerk "+esc(s.name):"Nieuwe persoon"}</h2><div class="fg">
@@ -337,7 +339,7 @@ function personForm(){
   <label>Groep<select name="group"><option value="">— geen —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
   ${n("rate","Uurtarief (€)",1)}${n("maxDay","Max. uren per dag",1)}${n("maxWeek","Max. uren per week",1)}${n("minRest","Min. rust tussen diensten (u)")}${n("minShiftGap","Min. vrije diensten tussen twee diensten")}${n("maxGap","Max. vrije dagen achter elkaar")}
   <label class="wide">Regels<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> Geen dubbele diensten</label></span></label>
-  <label class="wide">Toegestane diensten (afwijkend rooster)<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Dag",E:"Avond",N:"Nacht"}[c]}</label>`).join("")}</span></label>
+  <label class="wide">Toegestane diensten (afwijkend rooster)<span>${["D","A","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Dag",A:"Avond",N:"Nacht"}[c]}</label>`).join("")}</span></label>
   <label class="wide">Niet beschikbare weekdagen<span>${DAYS.map((d,i)=>`<label class="chk"><input type="checkbox" name="off" value="${i}" ${s.offDays.includes(i)?"checked":""}> ${d}</label>`).join("")}</span></label>
   <label class="wide">Notitie<textarea name="note">${esc(s.note)}</textarea></label></div>
   <div class="tools" style="margin:12px 0 0"><button class="btn pri">Opslaan</button><button type="button" class="btn" data-act="cancel">Annuleren</button>${s.id?`<button type="button" class="btn" data-act="delperson" data-s="${s.id}" style="color:var(--bad)">Persoon verwijderen</button>`:""}</div></form>`}
@@ -361,7 +363,7 @@ function requests(){
   <label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
   <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label>
   <label>Wens # (1 = hoogste)<input type="number" name="prio" min="1" max="5" value="1"></label>
-  <label>Dienst (bij dienstwens)<select name="shift"><option value="">—</option><option>D</option><option>E</option><option>N</option></select></label>
+  <label>Dienst (bij dienstwens)<select name="shift"><option value="">—</option><option>D</option><option>A</option><option>N</option></select></label>
   <label>Notitie<input name="note" placeholder="optioneel"></label><button class="btn pri">Verzoek toevoegen</button></form>
   <p class="note">Goedgekeurde <b>vakantie</b> en <b>vrije dagen</b> staan in het rooster als H / R, tellen als afwezigheid en blokkeren auto-invullen. Goedgekeurde <b>dienstwensen</b> krijgen voorrang bij auto-invullen. <b>Afwijkende roosters</b> worden als notitie vastgelegd; stel bij de persoon toegestane diensten of niet-beschikbare dagen in om ze af te dwingen.</p></div>`}
 
@@ -413,23 +415,34 @@ function roster(){
 function warnCard(){const W=S.warn;return `<div class="card" style="margin-bottom:14px"><h2>Waarschuwingsgrenzen</h2><div class="fg">
   ${[["occWarn","Bezetting waarschuwing (%)"],["occCrit","Bezetting kritiek (%)"],["otMonthH","Overwerklimiet per persoon per maand (u)"],["lookahead","Vooruitblik personeelstekorten (dagen)"],["pendingDays","Onbeantwoorde goedkeuringen waarschuwen na (dagen)"]].map(([k,l])=>`<label>${l}<input type="number" data-warn="${k}" value="${W[k]}"></label>`).join("")}</div>
   <p class="note">Waarschuwingen staan op het Overzicht en bij de bel bovenaan. Een personeels- of kwalificatietekort binnen 2 dagen is kritiek.</p></div>`}
+function timesCard(){
+  const bs=base(),n=bs.length,model=S.model;
+  const rows=bs.map((b,k)=>{const nx=bs[(k+1)%n],nstart=nx.start+(k===n-1?24:0),ov=Math.round((b.end-nstart)*60),len=b.end-b.start;
+    return `<tr><td><span class="pill" style="${cstyle(b)}">${b.c}</span> ${esc(b.label)}</td><td><input type="time" step="900" data-st="${b.c}" data-f="start" value="${fmtH(b.start)}"></td><td><input type="time" step="900" data-st="${b.c}" data-f="end" value="${fmtH(b.end)}"></td><td class="c">${+len.toFixed(2)} u</td>
+    <td class="c">${ov>0?`<span class="pill p-ok">overdracht ${ov} min met ${esc(nx.label)}</span>`:ov<0?`<span class="pill p-warn">gat ${-ov} min voor ${esc(nx.label)}</span>`:`<span class="mini">sluit aan</span>`}</td></tr>`}).join("");
+  const gaps=bs.some((b,k)=>{const nx=bs[(k+1)%n];return b.end<nx.start+(k===n-1?24:0)-1e-9});
+  return `<div class="card" style="margin-bottom:14px"><h2>Diensttijden (${model}-dienstenmodel)</h2><p class="mini">Stel de begin- en eindtijden per dienst in. Een eindtijd vóór de starttijd telt als de volgende dag (nachtdienst). Laat diensten overlappen voor de patiëntenoverdracht.</p>
+  <table><tr><th>Dienst</th><th>Begin</th><th>Einde</th><th class="c">Duur</th><th class="c">Overlap volgende dienst</th></tr>${rows}</table>
+  <div class="tools" style="margin-top:10px"><label>Overdracht (minuten)<input type="number" id="hoMin" min="0" max="120" step="5" value="${ui.hoMin==null?30:ui.hoMin}" style="width:80px"></label><button class="btn" data-act="handover">Overdracht toepassen op alle diensten</button><button class="btn" data-act="timesreset">Standaardtijden herstellen</button></div>
+  ${gaps?`<p class="note" style="color:var(--warn)">⚠ Er zit een onbezet gat tussen twee diensten: de afdeling is dan niet 24 uur gedekt.</p>`:""}
+  <p class="note">Uren, rusttijd, kosten en exports gebruiken deze tijden. Reeds ingeroosterde diensten krijgen automatisch de nieuwe tijden. Overdracht telt mee als gewerkte tijd.</p></div>`}
 function rules(){
   const vc={};allViol().forEach(v=>vc[v.r]=(vc[v.r]||0)+1);const d=S.defaults;
-  return `<p class="note" style="margin-top:0">🔧 Deze regels worden ingevuld door de hoofdverpleegkundige. Verpleegkundigen zien ze (alleen lezen) onder <b>Spelregels</b>.</p>`+warnCard()+`<div class="card"><h2>Standaardgrenzen voor nieuwe personen</h2><div class="fg">
+  return timesCard()+`<p class="note" style="margin-top:0">🔧 Deze regels worden ingevuld door de hoofdverpleegkundige. Verpleegkundigen zien ze (alleen lezen) onder <b>Spelregels</b>.</p>`+warnCard()+`<div class="card"><h2>Standaardgrenzen voor nieuwe personen</h2><div class="fg">
   ${[["maxDay","Max. uren per dag"],["maxWeek","Max. uren per week"],["minRest","Min. rust tussen diensten (u)"],["minShiftGap","Min. vrije diensten tussen twee diensten"],["maxGap","Max. vrije dagen achter elkaar"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
   <label>Dubbele diensten<span><label class="chk"><input type="checkbox" data-def="noDouble" ${d.noDouble?"checked":""}> Niet toegestaan</label></span></label></div>
   <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Standaard toepassen op iedereen</button><span class="note" style="margin:0">Overschrijft de grenzen en de instelling voor dubbele diensten voor alle ${S.staff.length} personen.</span></div></div>
   <div class="card" style="margin-top:14px"><h2>Regels die bij elk rooster worden gecontroleerd</h2><table><tr><th>Regel</th><th>Herkomst</th><th class="c">Overtredingen nu</th></tr>
   ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Persoon: min. rust. Gebruikt begin-/eindtijden van de codes.",shiftgap:"Persoon: aantal diensten dat vrij moet blijven tussen twee diensten (1 = na een dag-dienst niet direct de avonddienst).",maxDay:"Persoon: max. uren/dag t.o.v. uren van de code.",week:"Persoon: max. uren/week.",gap:"Persoon: max. vrije dagen achter elkaar (verlofdagen tellen niet).",double:"Persoon: geen dubbele diensten + code 'dekt' meer dan één dienst.",schedule:"Persoon: toegestane diensten en niet-beschikbare weekdagen."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
   <div class="card" style="margin-top:14px"><h2>Dienst- en eigen codes</h2><div class="scroll"><table><tr><th>Code</th><th>Omschrijving</th><th>Soort</th><th>Tijd / tegoed</th><th>Uren</th><th>Dekt dienst</th><th>Regeleffect</th><th></th></tr>
-  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Werk":"Afwezigheid"}</td><td>${k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":k.credit+" u tegoed"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"geen (geen afdelingsdekking)":"–"}</td>
+  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Werk":"Afwezigheid"}</td><td>${k.kind==="work"?fmtH(k.start)+"–"+fmtH(k.end):k.credit+" u tegoed"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"geen (geen afdelingsdekking)":"–"}</td>
   <td class="mini" style="white-space:normal">${k.kind==="absence"?"Blokkeert auto-invullen; geen afdelingsdekking; "+(LEAVECODE.Holiday===k.c?"gezet door goedgekeurde vakantieverzoeken":LEAVECODE["Day off"]===k.c?"gezet door goedgekeurde verzoeken om vrije dag":"handmatig gezet"):`Telt ${hrs(k)} u mee voor dag-/weekgrenzen${k.covers.length>1?"; geldt als dubbele dienst":""}`}</td>
   <td>${k.builtin?`<span class="mini">standaard</span>`:`<button class="x" data-act="delcode" data-c="${esc(k.c)}">×</button>`}</td></tr>`).join("")}</table></div>
   <form class="form" id="addCode" style="margin-top:12px"><label>Code<input name="c" maxlength="3" required style="width:70px"></label><label>Omschrijving<input name="label" required></label>
   <label>Soort<select name="kind"><option value="work">Werk</option><option value="absence">Afwezigheid</option></select></label>
-  <label>Start (u)<input type="number" name="start" min="0" max="23" value="9" style="width:70px"></label><label>Einde (u)<input type="number" name="end" min="1" max="36" value="17" style="width:70px"></label>
+  <label>Start (u, bijv. 7.5)<input type="number" step="0.25" name="start" min="0" max="23.75" value="9" style="width:80px"></label><label>Einde (u)<input type="number" step="0.25" name="end" min="0.25" max="36" value="17" style="width:80px"></label>
   <label>Tegoed u (afwezigheid)<input type="number" name="credit" min="0" value="8" style="width:80px"></label>
-  <label>Dekt<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="covers" value="${c}"> ${c}</label>`).join("")}</span></label>
+  <label>Dekt<span>${["D","A","N"].map(c=>`<label class="chk"><input type="checkbox" name="covers" value="${c}"> ${c}</label>`).join("")}</span></label>
   <label>Kleur<input type="color" name="color" value="#2a9bbd"></label><button class="btn pri">Code toevoegen</button></form>
   <p class="note">Werktijden gebruiken een 24-uursklok; einde boven 24 betekent de volgende ochtend (nachtdienst 23→31). 'Dekt' bepaalt welke vereiste dienst de code vult; twee diensten dekken telt als dubbele dienst.</p></div>`}
 
@@ -529,12 +542,12 @@ function buildPeople(rows){
     const name=pick(o,"naam","name","full_name");if(!name){errs.push(`Rij ${i+2}: geen naam`);return}
     const email=pick(o,"email","e_mail","mail"),ex=S.staff.find(s=>(email&&s.email.toLowerCase()===email.toLowerCase())||(!email&&s.name.toLowerCase()===name.toLowerCase()));
     const num=(v,d)=>v!==""&&!isNaN(+v)?+v:d,nd=pick(o,"geen_dubbel","no_double","no_double_shifts");
-    const al=pick(o,"toegestane_diensten","allowed_shifts","shifts").toUpperCase().replace(/[^DEN]/g,"");
+    const al=pick(o,"toegestane_diensten","allowed_shifts","shifts").toUpperCase().replace(/E/g,"A").replace(/[^DAN]/g,"");
     const off=pick(o,"niet_beschikbaar","unavailable_days","days_off","unavailable").split(/[,;\/ ]+/).map(x=>{x=x.toLowerCase();return DAYS.findIndex((d,k)=>d.toLowerCase()===x.slice(0,2)||DAYEN[k]===x.slice(0,3))}).filter(x=>x>=0);
     items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"telefoon","phone","telephone","tel"),role:(ROLES.find(x=>x.toLowerCase().startsWith(pick(o,"functie","role","function").toLowerCase().slice(0,3))&&pick(o,"functie","role","function"))||(ex?ex.role:"Nurse")),grade:Math.min(5,Math.max(1,+pick(o,"niveau","grade","band","level")||(ex?ex.grade:3))),wardName:pick(o,"afdeling","ward","department"),groupName:pick(o,"groep","group","team"),
       maxDay:num(pick(o,"max_uren_dag","max_hours_day","max_hours_per_day"),ex?ex.maxDay:S.defaults.maxDay),maxWeek:num(pick(o,"max_uren_week","max_hours_week","max_hours_per_week"),ex?ex.maxWeek:S.defaults.maxWeek),
       minRest:num(pick(o,"min_rust","min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),minShiftGap:num(pick(o,"min_vrije_diensten","min_shift_gap"),ex?ex.minShiftGap:S.defaults.minShiftGap),maxGap:num(pick(o,"max_vrij","max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
-      noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","E","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"notitie","note","notes","remarks")||(ex?ex.note:"")}});
+      noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","A","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"notitie","note","notes","remarks")||(ex?ex.note:"")}});
   });
   return{items,errs};
 }
@@ -776,7 +789,7 @@ function simCard(){
 /* ---------- kosten ---------- */
 const CR=()=>S.cost;
 const eur=n=>"€ "+Math.round(n).toLocaleString("nl-NL");
-const allowPct=(k,i)=>(k.covers.includes("N")?CR().night:k.covers.includes("E")?CR().eve:0)+(dowOf(i)>=5?CR().weekend:0);
+const allowPct=(k,i)=>(k.covers.includes("N")?CR().night:k.covers.includes("A")?CR().eve:0)+(dowOf(i)>=5?CR().weekend:0);
 const shiftMarg=(s,i,c)=>{const k=code(c);if(!k||k.kind!=="work")return 0;return hrs(k)*s.rate*(1+allowPct(k,i)/100)};
 function costOf(s,dates){let hours=0,base=0,allow=0;
   dates.forEach(i=>{const k=code(cellCode(s,i));if(k&&k.kind==="work"){const hh=hrs(k);hours+=hh;base+=hh*s.rate;allow+=hh*s.rate*allowPct(k,i)/100}});
@@ -930,45 +943,56 @@ const GC="Google Calendar";
 const evDay=e=>String(e.s).slice(0,10),mins=x=>{const m=String(x||"").match(/T(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
 function normEvents(p){let a=Array.isArray(p)?p:p&&(p.events||p.items||p.results)||[];if(!Array.isArray(a))a=[];
   const g=v=>!v?"":typeof v==="string"?v:(v.dateTime||v.date||"");
-  return a.map(e=>({t:String(e.summary||e.title||"(zonder titel)"),s:g(e.start||e.startTime),e:g(e.end||e.endTime),all:!!(e.allDay||(e.start&&e.start.date&&!e.start.dateTime)||(g(e.start||e.startTime).length===10))})).filter(e=>e.s)}
+  return a.map(e=>({t:String(e.summary||e.subject||e.title||"(zonder titel)"),s:g(e.start||e.startTime),e:g(e.end||e.endTime),all:!!(e.allDay||(e.start&&e.start.date&&!e.start.dateTime)||(g(e.start||e.startTime).length===10))})).filter(e=>e.s)}
 function shiftSpan(s,i){const k=code(cellCode(s,i));if(!k||k.kind!=="work")return null;return k}
 function gcalConflicts(s,i,evs){const out=[],k=shiftSpan(s,i),pk=shiftSpan(s,addDays(i,-1));
   evs.filter(e=>evDay(e)===i).forEach(e=>{if(e.all)return;const a=mins(e.s),b=e.e?(String(e.e).slice(0,10)===i?mins(e.e):1440):a;if(a==null)return;
     if(k&&a<Math.min(k.end,24)*60&&b>k.start*60)out.push(e);else if(pk&&pk.end>24&&a<(pk.end-24)*60)out.push(e)});return out}
-async function gcalLoad(){
-  ui.gcal=ui.gcal||{};ui.gcal.msg="Agenda ophalen…";render();
-  try{const mcp=await claude.use("mcp");if(!mcp){ui.gcal.msg="Koppelen kan alleen als je deze pagina in Claude opent (niet in een los tabblad).";return render()}
-    const from=weekIso(0),to=addDays(from,14);
-    const r=await mcp.callTool(GC,"list_events",{startTime:from+"T00:00:00",endTime:to+"T00:00:00",orderBy:"startTime",pageSize:100});
-    ui.gcal.events=normEvents(r.payload);ui.gcal.msg=ui.gcal.events.length+" afspraken opgehaald. Ze blijven alleen in deze browser en worden niet opgeslagen."}
-  catch(e){const c=e&&e.code;ui.gcal.msg=c==="server_not_connected"?"Google Agenda is niet gekoppeld aan je Claude-account (Instellingen → Connectors).":c==="needs_reauth"?"Verbinding met Google Agenda is verlopen: koppel opnieuw in Instellingen → Connectors.":c==="approval_required"||c==="consent_required"||c==="not_in_manifest"?"Toestemming nodig of geweigerd. Klik nogmaals en sta toe.":"Ophalen mislukt ("+(c||"fout")+").";}
+const TZ=()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Europe/Amsterdam"}catch(e){return "Europe/Amsterdam"}};
+const PROV={google:{name:"Google Agenda",server:"Google Calendar",
+  async load(mcp,from,to){const r=await mcp.callTool("Google Calendar","list_events",{startTime:from+"T00:00:00",endTime:to+"T00:00:00",orderBy:"startTime",pageSize:100});return normEvents(r.payload)},
+  async create(mcp,ev){await mcp.callTool("Google Calendar","create_event",{summary:ev.title,startTime:ev.start,endTime:ev.end,description:ev.desc,useDefaultReminders:true})}},
+ outlook:{name:"Outlook / Microsoft 365",server:"Microsoft 365",
+  async load(mcp,from,to){let off=0,all=[];for(let pg=0;pg<4;pg++){const r=await mcp.callTool("Microsoft 365","outlook_calendar_search",{query:"*",afterDateTime:from+"T00:00:00",beforeDateTime:to+"T00:00:00",order:"oldest",limit:25,offset:off});
+      let p=r.payload;if(typeof p==="string"){try{p=JSON.parse(p)}catch(e){p=[]}}const arr=Array.isArray(p)?p:(p&&(p.events||p.value||p.results))||[];const last=arr[arr.length-1],more=last&&last.nextOffset!=null?last.nextOffset:null;
+      all=all.concat(normEvents(arr.filter(x=>x&&!x.nextOffset||x&&(x.subject||x.start))));if(more==null)break;off=more}const seen=new Set();return all.filter(e=>{const k=e.t+e.s;if(seen.has(k))return false;seen.add(k);return true})},
+  async create(mcp,ev){const z=TZ();await mcp.callTool("Microsoft 365","outlook_create_event",{subject:ev.title,start:{dateTime:ev.start,timeZone:z},end:{dateTime:ev.end,timeZone:z},body:ev.desc,showAs:"busy"})}}};
+const calEvents=()=>Object.values((ui.gcal&&ui.gcal.by)||{}).flat();
+function calErr(e,name){const c=e&&e.code;return c==="server_not_connected"?name+" is niet gekoppeld aan je Claude-account (Instellingen → Connectors).":c==="needs_reauth"?"Verbinding met "+name+" is verlopen: koppel opnieuw in Instellingen → Connectors.":c==="approval_required"||c==="consent_required"||c==="not_in_manifest"?"Toestemming nodig of geweigerd voor "+name+". Klik nogmaals en sta toe.":name+": mislukt ("+(c||"fout")+")."}
+async function gcalLoad(pv){
+  pv=pv||"google";const P=PROV[pv];ui.gcal=ui.gcal||{};ui.gcal.by=ui.gcal.by||{};ui.gcal.msg=P.name+" ophalen…";render();
+  try{const mcp=await claude.use("mcp");if(!mcp){ui.gcal.msg="Koppelen kan alleen als je deze pagina in Claude opent (niet in een los tabblad). Gebruik anders het .ics-bestand.";return render()}
+    const from=weekIso(0),ev=await P.load(mcp,from,addDays(from,14));ui.gcal.by[pv]=ev;ui.gcal.msg=P.name+": "+ev.length+" afspraken opgehaald. Ze blijven alleen in deze browser en worden niet opgeslagen."}
+  catch(e){ui.gcal.msg=calErr(e,P.name)}
   render()}
-async function gcalPush(){
-  const s=S.staff.find(x=>x.id===ui.asStaff);ui.gcal=ui.gcal||{};
-  const done=JSON.parse(localStorage.getItem("hp-gcal-pushed")||"{}"),todo=range(todayIso,addDays(todayIso,13)).filter(i=>shiftSpan(s,i)&&!done[s.id+"|"+i+"|"+cellCode(s,i)]);
-  if(!todo.length){ui.gcal.msg="Alle diensten van de komende 14 dagen staan al in je agenda.";return render()}
+async function gcalPush(pv){
+  pv=pv||"google";const P=PROV[pv],s=S.staff.find(x=>x.id===ui.asStaff);ui.gcal=ui.gcal||{};
+  const done=JSON.parse(localStorage.getItem("hp-gcal-pushed")||"{}"),key=i=>pv+"|"+s.id+"|"+i+"|"+cellCode(s,i)+"|"+fmtH(shiftSpan(s,i).start)+fmtH(shiftSpan(s,i).end),todo=range(todayIso,addDays(todayIso,13)).filter(i=>shiftSpan(s,i)&&!done[key(i)]);
+  if(!todo.length){ui.gcal.msg="Alle diensten van de komende 14 dagen staan al in "+P.name+".";ui.gcal.confirm=null;return render()}
   try{const mcp=await claude.use("mcp");if(!mcp){ui.gcal.msg="Alleen beschikbaar als je de pagina in Claude opent.";return render()}
-    let n=0;for(const i of todo){const c=cellCode(s,i),k=code(c),e24=k.end>=24,end=e24?addDays(i,1):i,eh=k.end%24;
-      await mcp.callTool(GC,"create_event",{summary:`Dienst ${c} · ${wardName(s.ward)}`,startTime:`${i}T${pad(k.start)}:00:00`,endTime:`${end}T${pad(eh)}:00:00`,description:"Aangemaakt vanuit de Ziekenhuis Resourceplanner",useDefaultReminders:true});
-      done[s.id+"|"+i+"|"+c]=1;n++;localStorage.setItem("hp-gcal-pushed",JSON.stringify(done))}
-    ui.gcal.msg=n+" diensten toegevoegd aan je Google Agenda."}
-  catch(e){ui.gcal.msg="Toevoegen onderbroken ("+((e&&e.code)||"fout")+"). Reeds toegevoegde diensten worden niet dubbel gezet."}
-  ui.gcal.confirm=false;render()}
+    let n=0;for(const i of todo){const c=cellCode(s,i),k=code(c),end=k.end>=24?addDays(i,1):i;
+      await P.create(mcp,{title:`Dienst ${c} · ${wardName(s.ward)}`,start:`${i}T${fmtH(k.start)}:00`,end:`${end}T${fmtH(k.end)}:00`,desc:"Aangemaakt vanuit de Ziekenhuis Resourceplanner"});
+      done[key(i)]=1;n++;localStorage.setItem("hp-gcal-pushed",JSON.stringify(done))}
+    ui.gcal.msg=n+" diensten toegevoegd aan "+P.name+"."}
+  catch(e){ui.gcal.msg=calErr(e,P.name)+" Reeds toegevoegde diensten worden niet dubbel gezet."}
+  ui.gcal.confirm=null;render()}
 async function icsDownload(){
   const s=S.staff.find(x=>x.id===ui.asStaff),days=range(todayIso,addDays(todayIso,60)).filter(i=>shiftSpan(s,i));const z=x=>x.replace(/[-:]/g,"");
   const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Ziekenhuis Resourceplanner//NL","CALSCALE:GREGORIAN"];
-  days.forEach(i=>{const c=cellCode(s,i),k=code(c),end=k.end>=24?addDays(i,1):i;L.push("BEGIN:VEVENT","UID:"+s.id+"-"+i+"-"+c+"@planner","DTSTAMP:"+z(todayIso)+"T000000","DTSTART:"+z(i)+"T"+pad(k.start)+"0000","DTEND:"+z(end)+"T"+pad(k.end%24)+"0000","SUMMARY:Dienst "+c+" - "+wardName(s.ward).replace(/[,;]/g," "),"END:VEVENT")});
+  days.forEach(i=>{const c=cellCode(s,i),k=code(c),end=k.end>=24?addDays(i,1):i;L.push("BEGIN:VEVENT","UID:"+s.id+"-"+i+"-"+c+"@planner","DTSTAMP:"+z(todayIso)+"T000000","DTSTART:"+z(i)+"T"+hhmm(k.start)+"00","DTEND:"+z(end)+"T"+hhmm(k.end)+"00","SUMMARY:Dienst "+c+" - "+wardName(s.ward).replace(/[,;]/g," "),"END:VEVENT")});
   L.push("END:VCALENDAR");ui.gcal=ui.gcal||{};
   try{const dl=window.claude&&await window.claude.use("downloads");if(!dl){ui.gcal.msg="Downloaden is hier niet beschikbaar.";return render()}
     await dl.save({filename:"mijn-diensten.ics",data:new TextEncoder().encode(L.join("\r\n")).buffer});ui.gcal.msg=days.length+" diensten opgeslagen als .ics (te importeren in elke agenda)."}
   catch(e){ui.gcal.msg=e&&e.code==="declined"?"Opslaan geannuleerd.":"Opslaan mislukt."}
   render()}
-function gcalCard(s){const g=ui.gcal||{},nconf=g.events?range(weekIso(0),addDays(weekIso(0),13)).reduce((t,i)=>t+gcalConflicts(s,i,g.events).length,0):0;
-  return `<div class="card" style="margin-top:14px"><h2>Agenda-koppeling</h2><p class="mini">Leg je privéagenda naast je werkrooster: afspraken uit Google Agenda verschijnen (alleen voor jou) in de kalender hierboven, met een waarschuwing als ze botsen met een dienst. Je kunt ook je diensten in je agenda zetten.</p>
-  <div class="tools"><button class="btn pri" data-act="gcalload">${g.events?"Agenda vernieuwen":"Koppel Google Agenda"}</button>
-  <button class="btn" data-act="gcalpush" ${g.confirm?"style=\"background:var(--warn-s)\"":""}>${g.confirm?"Bevestig: diensten in mijn agenda zetten":"Mijn diensten in Google Agenda zetten"}</button>
-  <button class="btn" data-act="icsdl">Download .ics</button>${g.events?`<button class="btn" data-act="gcalclear">Privéafspraken verbergen</button>`:""}</div>
-  <p class="note" style="margin-top:6px">${esc(g.msg||"")}${g.events?` ${nconf?`<b style="color:var(--bad)">${nconf} afspra${nconf>1?"ken botsen":"ak botst"} met een dienst.</b>`:"Geen botsingen met je diensten."}`:""}</p></div>`}
+function gcalCard(s){const g=ui.gcal||{},evs=calEvents(),nconf=evs.length?range(weekIso(0),addDays(weekIso(0),13)).reduce((t,i)=>t+gcalConflicts(s,i,evs).length,0):0;
+  const row=pv=>{const P=PROV[pv],ld=g.by&&g.by[pv];return `<tr><td><b>${P.name}</b></td><td><button class="btn pri" data-act="gcalload" data-p="${pv}">${ld?"Vernieuwen":"Privéagenda laten zien"}</button></td><td><button class="btn" data-act="gcalpush" data-p="${pv}" ${g.confirm===pv?'style="background:var(--warn-s)"':""}>${g.confirm===pv?"Bevestig: diensten toevoegen":"Mijn diensten toevoegen"}</button></td><td class="mini">${ld?ld.length+" afspraken":"niet geladen"}</td></tr>`};
+  return `<div class="card" style="margin-top:14px"><h2>Agenda-koppeling</h2><p class="mini">Leg je privéagenda naast je werkrooster: afspraken verschijnen (alleen voor jou) in de kalender hierboven, met een waarschuwing als ze botsen met een dienst. Je kunt ook je diensten in je agenda zetten.</p>
+  <table><tr><th>Agenda</th><th>Lezen</th><th>Schrijven</th><th></th></tr>${row("google")}${row("outlook")}
+  <tr><td><b>Apple Agenda</b>, Samsung, Thunderbird, Proton, Yahoo, Zoho, Fastmail, Nextcloud en alle andere</td><td colspan="2"><button class="btn" data-act="icsdl">Download .ics-bestand</button></td><td class="mini">openen en importeren</td></tr></table>
+  ${evs.length?`<div class="tools" style="margin-top:8px"><button class="btn" data-act="gcalclear">Privéafspraken verbergen</button></div>`:""}
+  <p class="note" style="margin-top:6px">${esc(g.msg||"")}${evs.length?` ${nconf?`<b style="color:var(--bad)">${nconf} afspra${nconf>1?"ken botsen":"ak botst"} met een dienst.</b>`:"Geen botsingen met je diensten."}`:""}</p>
+  <p class="note">Apple en de meeste andere agenda's hebben geen directe koppeling die deze pagina kan gebruiken. Het .ics-bestand werkt overal: dubbelklik erop (Apple Agenda: Alles toevoegen) of kies in je agenda "Importeren". Opnieuw downloaden na een roosterwijziging werkt de diensten bij omdat elke dienst een vaste ID heeft.</p></div>`}
 function mine(){
   const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "<p>Geen personeel.</p>";
   const m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===todayIso.slice(0,7)),wk=range(weekIso(0),weekIso(6)),nx=range(todayIso,addDays(todayIso,13));
@@ -987,8 +1011,8 @@ function mine(){
   ${(()=>{const mon=weekIso(0),end=addDays(mon,13),cells=range(mon,end);
    return cells.map(i=>{const out=i>end,c=cellCode(s,i),k=code(c),past=i<todayIso,m=mates(i,c);
     return `<div class="d ${dowOf(i)>=5?"we ":""}${past?"past ":""}${i===todayIso?"today ":""}${out?"out":""}"><div class="n"><b>${+i.slice(8)}</b><span>${i===todayIso?"vandaag":+i.slice(8)===1?new Date(i+"T00:00:00").toLocaleDateString("nl-NL",{month:"short"}):""}</span></div>
-    ${(()=>{const evs=(ui.gcal&&ui.gcal.events||[]).filter(e=>evDay(e)===i),cf=gcalConflicts(s,i,ui.gcal&&ui.gcal.events||[]);return evs.length?`<div class="mt" style="border-top:1px dashed var(--line);margin-top:4px;padding-top:2px;color:${cf.length?"var(--bad)":"var(--mute)"}" title="${esc(evs.map(e=>(e.all?"":String(e.s).slice(11,16)+" ")+e.t).join("\n"))}">${cf.length?"⚠ ":"✦ "}${esc(evs[0].t.slice(0,14))}${evs.length>1?" +"+(evs.length-1):""}</div>`:""})()}
-    ${c?`<div style="margin-top:4px"><span class="pill" style="${cstyle(k)}">${esc(c)}</span></div><div class="mt">${k&&k.kind==="work"?pad(k.start)+"–"+pad(k.end%24)+"u":k?esc(k.label):""}${m.length?"<br>met "+m.slice(0,4).join(", ")+(m.length>4?" +"+(m.length-4):""):""}</div>`:`<div class="mt" style="margin-top:8px">vrij</div>`}</div>`}).join("")})()}</div>
+    ${(()=>{const evs=calEvents().filter(e=>evDay(e)===i),cf=gcalConflicts(s,i,calEvents());return evs.length?`<div class="mt" style="border-top:1px dashed var(--line);margin-top:4px;padding-top:2px;color:${cf.length?"var(--bad)":"var(--mute)"}" title="${esc(evs.map(e=>(e.all?"":String(e.s).slice(11,16)+" ")+e.t).join("\n"))}">${cf.length?"⚠ ":"✦ "}${esc(evs[0].t.slice(0,14))}${evs.length>1?" +"+(evs.length-1):""}</div>`:""})()}
+    ${c?`<div style="margin-top:4px"><span class="pill" style="${cstyle(k)}">${esc(c)}</span></div><div class="mt">${k&&k.kind==="work"?fmtH(k.start)+"–"+fmtH(k.end):k?esc(k.label):""}${m.length?"<br>met "+m.slice(0,4).join(", ")+(m.length>4?" +"+(m.length-4):""):""}</div>`:`<div class="mt" style="margin-top:8px">vrij</div>`}</div>`}).join("")})()}</div>
   ${gcalCard(s)}
   ${vs.length?`<p class="note">⚠ ${vs.length} regel(s) in je rooster zijn niet in orde — bespreek met je hoofdverpleegkundige.</p>`:""}
   <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="team">Team-rooster</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
@@ -1043,7 +1067,7 @@ function openShifts(){
 function fairness(){
   const nurse=ui.persona==="nurse",me=S.staff.find(x=>x.id===ui.asStaff),from=addDays(weekIso(0),-28),days=range(from,addDays(weekIso(0),62)).filter(i=>S.staff.some(s=>(S.roster[s.id]||{})[i]));
   const list=(nurse&&me?wardStaff(me.ward):S.staff.filter(s=>!ui.fw||s.ward===ui.fw));
-  const st=list.filter(s=>["Nurse","Care assistant"].includes(s.role)).map(s=>{const c=i=>cellCode(s,i);return {s,n:days.filter(i=>c(i)==="N").length,we:days.filter(i=>isWe(i)&&code(c(i))&&code(c(i)).kind==="work").length,e:days.filter(i=>c(i)==="E").length,h:hoursIn(s,days),ot:otIn(s,days)}});
+  const st=list.filter(s=>["Nurse","Care assistant"].includes(s.role)).map(s=>{const c=i=>cellCode(s,i);return {s,n:days.filter(i=>c(i)==="N").length,we:days.filter(i=>isWe(i)&&code(c(i))&&code(c(i)).kind==="work").length,e:days.filter(i=>c(i)==="A").length,h:hoursIn(s,days),ot:otIn(s,days)}});
   const avg=k=>st.length?st.reduce((t,x)=>t+x[k],0)/st.length:0,a={n:avg("n"),we:avg("we"),e:avg("e"),h:avg("h")};
   const tone=(v,m)=>m&&v>m*1.3?"bad":m&&v>m*1.15?"warn":"ok";
   const rowsH=st.slice().sort((x,y)=>(y.n+y.we)-(x.n+x.we));
@@ -1088,7 +1112,12 @@ function renderIn(){
   document.getElementById("nav").innerHTML=shown.map(k=>{const tb=TABS.find(x=>x[0]===k);return `<button class="${k===ui.tab||(k==="more"&&onMore)?"on":""}" data-tab="${k}">${lab[k]||tb[1]}</button>`}).join("");
   document.getElementById("main").innerHTML=(onMore?`<p class="note no-print"><a data-tab="more" style="cursor:pointer;text-decoration:underline">← Instellingen</a></p>`:"")+TABS.find(t=>t[0]===ui.tab)[2]();
 }
-const norm=()=>{S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={};if(s.minShiftGap==null)s.minShiftGap=S.defaults.minShiftGap})};
+const norm=()=>{S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;
+  if(!S.codeA){S.codeA=1;Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="A"}));
+    S.staff.forEach(s=>{s.allowed=(s.allowed||[]).map(x=>x==="E"?"A":x)});(S.custom||[]).forEach(c=>{c.covers=(c.covers||[]).map(x=>x==="E"?"A":x)});
+    S.requests.forEach(r=>{if(r.shift==="E")r.shift="A"});(S.extBook||[]).forEach(b=>{if(b.shift==="E")b.shift="A"});
+    (S.proposals||[]).forEach(p=>(p.edits||[]).forEach(e=>{if(e.from==="E")e.from="A";if(e.to==="E")e.to="A"}))}
+  S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={};if(s.minShiftGap==null)s.minShiftGap=S.defaults.minShiftGap})};
 document.addEventListener("click",e=>{
   const old=document.getElementById("cmenu");if(old&&!e.target.closest("#cmenu"))old.remove();
   const t=e.target.closest("[data-tab],[data-act],#reset,#bell,.rc[data-s]");if(!t)return;
@@ -1165,10 +1194,13 @@ document.addEventListener("click",e=>{
   else if(a==="tspan")ui.tSpan=+t.dataset.n
   else if(a==="toff"){const n=+t.dataset.n;ui.tOff=n?(ui.tOff||0)+n*Math.max(1,(ui.tSpan||14)/7):0}
   else if(a==="radj")ui.rAdj=+t.dataset.n
-  else if(a==="gcalload"){gcalLoad();return}
-  else if(a==="gcalpush"){ui.gcal=ui.gcal||{};if(!ui.gcal.confirm){ui.gcal.confirm=true;ui.gcal.msg="Dit maakt echte afspraken aan in je Google Agenda (alleen jouw diensten van de komende 14 dagen). Klik nogmaals om te bevestigen."}else{gcalPush();return}}
+  else if(a==="gcalload"){gcalLoad(t.dataset.p);return}
+  else if(a==="gcalpush"){ui.gcal=ui.gcal||{};const pv=t.dataset.p;if(ui.gcal.confirm!==pv){ui.gcal.confirm=pv;ui.gcal.msg="Dit maakt echte afspraken aan in je "+PROV[pv].name+" (alleen jouw diensten van de komende 14 dagen). Klik nogmaals om te bevestigen."}else{gcalPush(pv);return}}
   else if(a==="icsdl"){icsDownload();return}
-  else if(a==="gcalclear"){ui.gcal.events=null;ui.gcal.msg=""}
+  else if(a==="gcalclear"){ui.gcal.by={};ui.gcal.msg=""}
+  else if(a==="handover"){const m=Math.max(0,+document.getElementById("hoMin").value||0);ui.hoMin=m;const bs=base(),n=bs.length;S.times=S.times||{};const o=(S.times[S.model]=S.times[S.model]||{});
+    bs.forEach((b,k)=>{const nx=bs[(k+1)%n];o[b.c]=[b.start,nx.start+(k===n-1?24:0)+m/60]})}
+  else if(a==="timesreset"){S.times=S.times||{};delete S.times[S.model]}
   else if(a==="fmode")ui.floorMode=t.dataset.v
   else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
@@ -1196,7 +1228,7 @@ document.addEventListener("change",e=>{
   if(t.id==="personaSel"){ui.persona=t.value;localStorage.setItem("hp-persona",t.value);ui.tab=t.value==="nurse"?"mine":"dagstart";return render()}
   if(t.id==="whoSel"){ui.asStaff=t.value;return render()}
   if(t.id==="fwSel"){ui.fw=t.value;if(t.value)ui.ward=t.value;return render()}
-  if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="D"}));save();return render()}
+  if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="A")r[k]="D"}));save();return render()}
   const ui2={cw:"cw",wardSel:"ward",groupSel:"group",roleSel:"role",pr:"pr",ow:"ow",otDay:"otDay",afSel:"af",asSel:"asStaff",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
   if(ui2){ui[ui2]=ui2==="day"?+t.value:t.value;return render()}
   if(t.id==="dragMode"){S.dragMode=t.value;save();return render()}
@@ -1211,6 +1243,9 @@ document.addEventListener("change",e=>{
   if(d.def){S.defaults[d.def]=t.type==="checkbox"?t.checked:Math.max(0,+t.value||0);return save()}
   if(d.g){const g=S.groups.find(x=>x.id===d.id);if(d.g==="name")g.name=t.value.trim()||g.name;else g.together=t.checked;save();return render()}
   if(d.simother){ui.simOther=t.checked;return render()}
+  if(d.st){const h=toH(t.value);if(h==null)return render();const bs=base(),b=bs.find(x=>x.c===d.st);S.times=S.times||{};const o=(S.times[S.model]=S.times[S.model]||{});const cur=o[d.st]||[b.start,b.end];
+    let st=cur[0],en=cur[1];if(d.f==="start")st=h;else en=h;if(en<=st)en+=24;if(en-st>24)en-=24
+    o[d.st]=[st,en];save();return render()}
   if(d.rf){const r=S.rooms.find(x=>x.id===d.r);if(d.rf==="beds")r.beds=Math.max(1,+t.value||1);else if(d.rf==="occ")r.occ=Math.max(0,+t.value||0);else if(d.rf==="active")r.active=t.checked;else r[d.rf]=t.value;r.occ=Math.min(r.occ,r.beds);syncRooms(r.ward);save();return render()}
   if(t.id==="rwSel"){ui.rw=t.value;return render()}
   if(d.f){const w=S.wards.find(x=>x.id===d.w);if(d.f==="name"){w.name=t.value.trim()||w.name;save();return render()}w[d.f]=Math.max(0,+t.value||0);if(w.occ>w.beds)w.occ=w.beds;save();render()}
