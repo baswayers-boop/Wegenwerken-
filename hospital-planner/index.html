@@ -85,6 +85,7 @@ nav button{padding:6px 10px}
   <label style="font-size:12px;color:var(--mute)" id="whoLbl">Ik ben <select id="whoSel"></select></label>
   <label style="font-size:12px;color:var(--mute)" id="fwLbl">Alleen afdeling <select id="fwSel"></select></label>
   <label style="font-size:12px;color:var(--mute)">Dienstmodel <select id="modelSel"><option value="3">3 diensten / dag (8 u)</option><option value="2">2 diensten / dag (12 u)</option></select></label>
+  <button class="btn" id="syncChip" title="Gedeelde opslag">💾 Lokaal</button>
   <button class="btn" id="bell" title="Waarschuwingen"></button>
   <button class="btn" id="reset" title="Demodata terugzetten">Demodata herstellen</button>
 </header>
@@ -174,7 +175,116 @@ function demo(){
 let S;try{S=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem("hospital-planner-v4")||localStorage.getItem("hospital-planner-v3"))}catch(e){}
 const ui={cw:"",opt:null,undo:"",role:"",pr:"",ow:"",otDay:todayIso,af:"",asStaff:"s0",view:"week",anchor:weekIso(0),msg:"",wmsg:"",simMsg:"",sim:{act:"swap",mine:"",coll:"",to:""},drag:null,tab:"overview",ward:"icu",group:"",day:0,season:"z1",pw:"",pg:"",pq:"",editing:null,rs:"",
   rep:{ward:"",group:"",secs:{kpi:1,period:1,wards:1,staff:1,leave:1,seasons:1,viol:1}}};
-const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(typeof SYNC!=="undefined"&&SYNC.touch)SYNC.touch()};
+/* ---------- gedeelde opslag (meerdere gebruikers) ---------- */
+// Alle gegevens (S) worden in kleine documenten opgeslagen in de gedeelde database van het artifact.
+// Lijsten met id's: één document per item (hp_<lijst>/<id>); tabellen per sleutel (hp_roster/<persoon>); de rest in hp_set.
+const SYNC={st:"local",admin:false,uid:null,db:null,last:new Map(),ord:new Map(),subs:{},timer:null,err:"",busy:false,applying:false,open:false,note:""};
+const NURSE_W=["requests","proposals","offers","approvals"];
+const sid=s=>String(s).replace(/[\/.#$\[\]\s]/g,"_").slice(0,120)||"_";
+const idOf=x=>x&&typeof x==="object"?(x.id!=null?x.id:x.c!=null?x.c:null):null;
+const ukey=u=>u.j+"|"+(u.o==null?"":u.o)+"|"+(u.sk==null?"":u.sk);
+function syncUnits(){const m=new Map(),struct={};
+  Object.keys(S).forEach(k=>{const v=S[k];
+    if(Array.isArray(v)&&v.every(x=>idOf(x)!=null)){struct[k]="arr";v.forEach((x,i)=>m.set("hp_"+k+"/"+sid(idOf(x)),{j:JSON.stringify(x),o:i}))}
+    else if(v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length&&Object.values(v).every(y=>y&&typeof y==="object")){struct[k]="map";Object.keys(v).forEach(s=>m.set("hp_"+k+"/"+sid(s),{j:JSON.stringify(v[s]),sk:s}))}
+    else{struct[k]="val";m.set("hp_set/"+k,{j:JSON.stringify(v===undefined?null:v)})}});
+  m.set("hp_set/_struct",{j:JSON.stringify(struct)});return m}
+const canW=p=>{const k=p.split("/")[0].slice(3);return SYNC.admin||NURSE_W.includes(k)};
+const sCollOf=p=>p.split("/")[0],sIdOf=p=>p.slice(p.indexOf("/")+1);
+SYNC.touch=()=>{if(SYNC.st!=="live"||SYNC.applying)return;clearTimeout(SYNC.timer);SYNC.timer=setTimeout(SYNC.push,700)};
+SYNC.push=async()=>{if(SYNC.busy){clearTimeout(SYNC.timer);SYNC.timer=setTimeout(SYNC.push,600);return}
+  if(SYNC.st!=="live")return;SYNC.busy=true;SYNC.err="";
+  try{const cur=syncUnits(),ops=[];
+    cur.forEach((u,p)=>{if(p!=="hp_set/_struct"&&canW(p)&&SYNC.last.get(p)!==ukey(u))ops.push(["set",p,u])});
+    SYNC.last.forEach((k,p)=>{if(p!=="hp_set/_struct"&&canW(p)&&!cur.has(p))ops.push(["del",p])});
+    const st=cur.get("hp_set/_struct");if(SYNC.admin&&SYNC.last.get("hp_set/_struct")!==ukey(st))ops.push(["set","hp_set/_struct",st]);
+    await syncRun(ops)}
+  catch(e){SYNC.err=(e&&e.message)||String(e)}
+  finally{SYNC.busy=false;syncUI()}};
+async function syncRun(ops){let i=0;const w=async()=>{while(i<ops.length){const op=ops[i++],p=op[1];
+    for(let t=0;;t++){try{if(op[0]==="set"){await SYNC.db.doc(p).set(op[2]);SYNC.last.set(p,ukey(op[2]))}else{await SYNC.db.doc(p).delete();SYNC.last.delete(p)}break}
+      catch(e){if(t>=3)throw e;await new Promise(r=>setTimeout(r,500*(t+1)))}}}};
+  await Promise.all([w(),w(),w()])}
+function syncBuild(docsByColl){ // bouwt een compleet S uit de documenten
+  const S2={...S},st=docsByColl.hp_set&&docsByColl.hp_set.get("hp_set/_struct");const struct=st?JSON.parse(st.j):{};
+  Object.keys(struct).forEach(k=>{if(struct[k]==="val"){const d=docsByColl.hp_set.get("hp_set/"+k);if(d)S2[k]=JSON.parse(d.j)}
+    else{const dm=docsByColl["hp_"+k]||new Map(),arr=[...dm.entries()];
+      if(struct[k]==="arr"){arr.forEach(([p,x])=>SYNC.ord.set(p,x.o));S2[k]=arr.sort((a,b)=>(a[1].o||0)-(b[1].o||0)).map(([,x])=>JSON.parse(x.j))}
+      else{const o={};arr.forEach(([,x])=>{o[x.sk]=JSON.parse(x.j)});S2[k]=o}}});
+  return S2}
+async function syncReadAll(){const out={},hs=await SYNC.db.collection("hp_set").get(),m=new Map();
+  hs.docs.forEach(d=>m.set("hp_set/"+d.id,d.data()));out.hp_set=m;
+  const st=m.get("hp_set/_struct");if(!st)return null;const struct=JSON.parse(st.j);
+  for(const k of Object.keys(struct)){if(struct[k]==="val")continue;const c=await SYNC.db.collection("hp_"+k).get(),mm=new Map();c.docs.forEach(d=>mm.set("hp_"+k+"/"+d.id,d.data()));out["hp_"+k]=mm}
+  return out}
+function syncLoadFrom(docs){const m=new Map();Object.values(docs).forEach(dm=>dm.forEach((x,p)=>m.set(p,ukey(x))));SYNC.last=m;
+  SYNC.applying=true;try{S=syncBuild(docs);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}finally{SYNC.applying=false}}
+function syncSub(name){if(SYNC.subs[name])return;SYNC.subs[name]=1;
+  SYNC.db.collection(name).onSnapshot(snap=>{const docs=new Map();snap.docs.forEach(d=>docs.set(name+"/"+d.id,d.data()));SYNC.onColl(name,docs)},e=>{SYNC.err=(e&&e.message)||"Sync-fout";syncUI()})}
+SYNC.onColl=(name,docs)=>{if(SYNC.st!=="live")return;const ch=[];
+  docs.forEach((x,p)=>{if(SYNC.last.get(p)!==ukey(x))ch.push([p,x])});
+  SYNC.last.forEach((k,p)=>{if(sCollOf(p)===name&&!docs.has(p))ch.push([p,null])});
+  if(!ch.length)return;const cur=syncUnits(),touched=new Set();let did=false;
+  SYNC.applying=true;
+  try{ch.forEach(([p,x])=>{const lastK=SYNC.last.has(p)?SYNC.last.get(p):null,cu=cur.get(p),localK=cu?ukey(cu):null,localMod=localK!==lastK;
+    if(x)SYNC.last.set(p,ukey(x));else SYNC.last.delete(p);
+    if(canW(p)&&localMod)return; // eigen niet-verzonden wijziging wint; wordt zo verstuurd
+    const k=sCollOf(p).slice(3),id=sIdOf(p);
+    if(p==="hp_set/_struct"){(x?Object.keys(JSON.parse(x.j)):[]).forEach(kk=>{const t=JSON.parse(x.j)[kk];if(t!=="val")syncSub("hp_"+kk)});did=true;return}
+    if(name==="hp_set"){if(x){S[id]=JSON.parse(x.j);did=true}return}
+    if(x&&x.sk!=null){S[k]=S[k]&&!Array.isArray(S[k])?S[k]:{};S[k][x.sk]=JSON.parse(x.j);did=true}
+    else if(x){const it=JSON.parse(x.j);S[k]=Array.isArray(S[k])?S[k]:[];const i=S[k].findIndex(y=>sid(idOf(y))===id);if(i>=0)S[k][i]=it;else S[k].push(it);SYNC.ord.set(p,x.o);touched.add(k);did=true}
+    else{if(Array.isArray(S[k])){S[k]=S[k].filter(y=>sid(idOf(y))!==id);did=true}else if(S[k]&&typeof S[k]==="object"){Object.keys(S[k]).forEach(s=>{if(sid(s)===id)delete S[k][s]});did=true}}});
+    touched.forEach(k=>{S[k].sort((a,b)=>(SYNC.ord.get("hp_"+k+"/"+sid(idOf(a)))??1e9)-(SYNC.ord.get("hp_"+k+"/"+sid(idOf(b)))??1e9))});
+    if(did){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}}
+  finally{SYNC.applying=false}
+  if(did)syncRender()};
+function syncBusyUI(){const a=document.activeElement;return (a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&a.closest("#main"))||(typeof PD!=="undefined"&&PD)}
+function syncRender(){clearTimeout(SYNC.rt);if(syncBusyUI()){SYNC.rt=setTimeout(syncRender,1500);return}render()}
+async function syncSeed(){ // upload de huidige gegevens als gedeelde startpositie (alleen Editor/eigenaar)
+  if(!SYNC.admin||SYNC.busy)return;SYNC.busy=true;SYNC.err="";syncUI();
+  try{const cur=syncUnits(),ops=[];cur.forEach((u,p)=>{if(p!=="hp_set/_struct")ops.push(["set",p,u])});
+    ops.push(["set","hp_set/_struct",cur.get("hp_set/_struct")]);await syncRun(ops);
+    SYNC.st="live";Object.keys(JSON.parse(cur.get("hp_set/_struct").j)).forEach(k=>{const t=JSON.parse(cur.get("hp_set/_struct").j)[k];if(t!=="val")syncSub("hp_"+k)});syncSub("hp_set");NURSE_W.forEach(k=>syncSub("hp_"+k));SYNC.note="Gedeelde opslag gestart: "+ops.length+" documenten."}
+  catch(e){SYNC.err=(e&&e.message)||String(e)}
+  finally{SYNC.busy=false;syncUI();render()}}
+async function syncInit(){
+  try{if(typeof claude==="undefined"||!claude.use)return;
+    const to=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
+    SYNC.db=await to(claude.use("db"),12000);if(!SYNC.db){syncUI();return}
+    const user=await to(claude.use("user"),8000);
+    SYNC.uid=user&&user.id?await user.id():null;
+    SYNC.admin=!!(user&&((user.canEdit&&await user.canEdit())||(user.isOwner&&await user.isOwner())));
+    const docs=await syncReadAll();
+    if(!docs){SYNC.st="empty";syncUI();return}
+    SYNC.st="live";syncLoadFrom(docs);syncSub("hp_set");NURSE_W.forEach(k=>syncSub("hp_"+k));Object.keys(docs).forEach(n=>{if(n!=="hp_set")syncSub(n)});
+    await syncIdentity();syncRender();syncUI()}
+  catch(e){SYNC.err=(e&&e.message)||String(e);SYNC.st=SYNC.st==="live"?"live":"local";syncUI()}}
+async function syncIdentity(){if(!SYNC.uid)return;
+  try{const d=await SYNC.db.doc("hp_links/"+SYNC.uid).get();const s=d&&d.exists?d.data():null;
+    if(s&&S.staff.some(x=>x.id===s.staff))ui.asStaff=s.staff;else if(!SYNC.admin)SYNC.pick=true}catch(e){}
+  if(!SYNC.admin){ui.persona="nurse"}}
+async function syncLink(id){try{await SYNC.db.doc("hp_links/"+SYNC.uid).set({staff:id});ui.asStaff=id;SYNC.pick=false}catch(e){SYNC.err=(e&&e.message)||String(e)}syncUI();render()}
+async function syncReload(){if(SYNC.st!=="live")return;try{const d=await syncReadAll();if(d){syncLoadFrom(d);SYNC.note="Opnieuw geladen uit de gedeelde opslag."}}catch(e){SYNC.err=(e&&e.message)||String(e)}syncUI();render()}
+function syncUI(){const chip=document.getElementById("syncChip");if(!chip)return;
+  const T={local:["💾 Lokaal",""],empty:[SYNC.admin?"☁️ Delen starten":"☁️ Nog niet gedeeld","background:var(--warn-s);color:var(--warn)"],live:["☁️ Gedeeld · live","background:#e3f4ea;color:#1f7a45;border-color:#2f9e6b"]}[SYNC.st]||["💾 Lokaal",""];
+  chip.textContent=SYNC.err?"⚠ Sync-fout":T[0];chip.style.cssText=SYNC.err?"background:var(--bad);color:#fff;border-color:var(--bad)":T[1];chip.title="Klik voor de status van de gedeelde opslag";
+  let p=document.getElementById("syncpanel");if(!p){p=document.createElement("div");p.id="syncpanel";document.body.appendChild(p)}
+  const show=SYNC.open||SYNC.pick;p.style.cssText=show?"position:fixed;inset:0;z-index:70;background:rgba(20,30,40,.4);display:flex;align-items:center;justify-content:center;padding:16px":"display:none";
+  if(!show){p.innerHTML="";return}
+  const role=SYNC.uid?(SYNC.admin?"Hoofdverpleegkundige / beheerder (mag alles wijzigen)":"Verpleegkundige (mag verzoeken, ruilvoorstellen en aanbod invoeren)"):"Niet ingelogd";
+  p.innerHTML=SYNC.pick?`<div class="card" style="max-width:420px;width:100%" data-sp="in"><h2 style="margin-top:0">Wie ben jij?</h2><p class="mini">Kies jouw naam. Dit wordt onthouden voor dit account, op al je apparaten.</p><select id="linkSel" style="width:100%;margin:8px 0">${S.staff.map(s=>`<option value="${s.id}">${esc(s.name)} · ${esc(wardName(s.ward))}</option>`).join("")}</select><button class="btn pri" data-act="synclink">Dit ben ik</button></div>`
+   :`<div class="card" style="max-width:520px;width:100%;max-height:90vh;overflow:auto" data-sp="in"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Gedeelde opslag</h2><button class="btn" data-act="syncclose">Sluiten ✕</button></div>
+   <p style="margin:10px 0 4px"><b>Status:</b> ${SYNC.st==="live"?"gedeeld en live — iedereen met toegang ziet wijzigingen direct":SYNC.st==="empty"?"nog niet gestart":"alleen in deze browser (niet ingelogd of opslag niet beschikbaar)"}</p>
+   <p class="mini" style="margin:2px 0"><b>Jouw rol:</b> ${role}</p>${SYNC.err?`<p class="mini" style="color:var(--bad)"><b>Fout:</b> ${esc(SYNC.err)}</p>`:""}${SYNC.note?`<p class="mini" style="color:var(--accent)">${esc(SYNC.note)}</p>`:""}
+   ${SYNC.st==="empty"&&SYNC.admin?`<p class="mini">Er staan nog geen gedeelde gegevens. Met de knop hieronder wordt wat nu in deze browser staat de gezamenlijke startpositie voor iedereen.</p><button class="btn pri" data-act="syncseed" ${SYNC.busy?"disabled":""}>${SYNC.busy?"Bezig met uploaden…":"Start gedeelde opslag met deze gegevens"}</button>`:""}
+   ${SYNC.st==="empty"&&!SYNC.admin?`<p class="mini">De hoofdverpleegkundige moet de gedeelde opslag eerst starten.</p>`:""}
+   ${SYNC.st==="live"?`<button class="btn" data-act="syncreload">Nu opnieuw ophalen</button>`:""}
+   <h3 style="margin:14px 0 4px;font-size:14px">Zo geef je collega's toegang</h3><ol class="mini" style="margin:0;padding-left:18px"><li>Open <b>Delen</b> bij deze pagina op claude.ai.</li><li>Nodig hoofdverpleegkundigen uit als <b>Editor</b> (zij mogen het rooster, personeel, kamers en instellingen wijzigen).</li><li>Nodig verpleegkundigen uit als <b>Bijdrager</b> (zij kunnen verzoeken, ruilvoorstellen en open diensten invoeren, en zien alles in leesmodus).</li><li>Iedereen kiest bij de eerste keer zijn eigen naam.</li></ol>
+   <p class="mini" style="margin-top:10px">Let op: alle gegevens, ook e-mailadressen en telefoonnummers, zijn zichtbaar voor iedereen met toegang. Gebruik dit alleen met echte persoonsgegevens als dat intern is toegestaan.</p></div>`}
+SYNC.syncUI=syncUI;
+
 
 /* ---------- codes & rules ---------- */
 const BASE3=[{c:"D",label:"Dag",start:7,end:15,color:"#2a9bbd"},{c:"A",label:"Avond",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Nacht",start:23,end:31,color:"#7a6cf0"}];
@@ -1245,9 +1355,10 @@ function fairness(){
 const TABS=[["spelregels","Spelregels",spelregels],["ratio","Bezetting & ratio",ratio],["team","Team-rooster",team],["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
   norm();
-  ui.persona=ui.persona||(localStorage.getItem("hp-persona")||"head");const NU=ui.persona==="nurse";
+  ui.persona=ui.persona||(localStorage.getItem("hp-persona")||"head");if(SYNC.st==="live"&&!SYNC.admin)ui.persona="nurse";const NU=ui.persona==="nurse";
+  {const lk=SYNC.st==="live"&&!SYNC.admin;document.getElementById("personaSel").parentElement.style.display=lk?"none":"";const rs=document.getElementById("reset");rs.style.display=lk?"none":"";rs.textContent=SYNC.st==="live"&&ui.resetArm?"Zeker weten? Overschrijft gedeelde gegevens":"Demodata herstellen"}
   if(!S.staff.some(s=>s.id===ui.asStaff))ui.asStaff=(S.staff[0]||{}).id;
-  document.getElementById("personaSel").value=ui.persona;document.getElementById("whoLbl").style.display=NU?"":"none";document.getElementById("fwLbl").style.display=NU?"none":"";
+  document.getElementById("personaSel").value=ui.persona;document.getElementById("whoLbl").style.display=NU&&!(SYNC.st==="live"&&!SYNC.admin&&SYNC.uid)?"":"none";document.getElementById("fwLbl").style.display=NU?"none":"";
   document.getElementById("whoSel").innerHTML=S.staff.map(s=>`<option value="${s.id}" ${s.id===ui.asStaff?"selected":""}>${esc(s.name)}</option>`).join("");
   const me=S.staff.find(s=>s.id===ui.asStaff);
   const fw=NU&&me?me.ward:(ui.fw&&S.wards.some(w=>w.id===ui.fw)?ui.fw:"");if(!NU)ui.fw=fw;
@@ -1266,7 +1377,7 @@ function renderIn(){
   document.getElementById("sub").textContent=`Week van ${fmt(weekIso(0))} · demodata, opgeslagen in deze browser`;
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
-  bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} kritiek, ${wr} waarschuwingen — klik voor het overzicht`;bell.style.display=ui.persona==="nurse"?"none":"";
+  syncUI();bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} kritiek, ${wr} waarschuwingen — klik voor het overzicht`;bell.style.display=ui.persona==="nurse"?"none":"";
   {let wp=document.getElementById("wpanel");if(!wp){wp=document.createElement("div");wp.id="wpanel";document.body.appendChild(wp)}
    const SEV={critical:["Kritiek","#d9534f"],warning:["Waarschuwingen","#e0a526"],info:["Ter info","#2a9bbd"]};
    wp.style.cssText=ui.wopen&&ui.persona!=="nurse"?"position:fixed;inset:0;z-index:60;background:rgba(20,30,40,.35);display:flex;justify-content:flex-end":"display:none";
@@ -1284,6 +1395,7 @@ function seedRooms(){S.rooms=S.rooms||[];S.wards.forEach((w,wi)=>{if(S.rooms.som
   while(left>0){const b=Math.min(sizes[(n-1)%sizes.length],left),o=Math.min(b,occ);S.rooms.push({id:"r"+w.id+"_"+n,ward:w.id,num:String((wi+1)*100+n),sex:b===1?"Alle":(n%3===1?"Man":n%3===2?"Vrouw":"Alle"),active:true,type:b===1?"Eenpersoonskamer":b===2?"Tweepersoonskamer":"Meerpersoonskamer",beds:b,occ:o,note:b===1&&n%4===0?"Isolatie":""});left-=b;occ-=o;n++}})}
 const norm=()=>{if(!S.roomsSeeded){S.roomsSeeded=1;seedRooms()}
   S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;
+  S.offers=S.offers||[];S.requests=S.requests||[];S.proposals=S.proposals||[];S.approvals=S.approvals||[];
   (S.custom||[]).forEach(k=>{if(k.c==="R"&&/aangevraagd/.test(k.label))k.label="Verlof (verzoek)"});
   if(!S.headSeed){S.headSeed=1;S.headName=S.headName||{};const kw=S.wards.find(w=>w.id==="ped"||/kinder/i.test(w.name));if(kw&&!S.headName[kw.id])S.headName[kw.id]="Elke Troch"}
   if(!S.codeA){S.codeA=1;Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="A"}));
@@ -1295,7 +1407,9 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ui.wopen){ui.wopen=
 document.addEventListener("click",e=>{
   if(e.target.id==="wpanel"){ui.wopen=false;return render()}
   const old=document.getElementById("cmenu");if(old&&!e.target.closest("#cmenu"))old.remove();
-  const t=e.target.closest("[data-tab],[data-act],#reset,#bell,.rc[data-s]");if(!t)return;
+  if(e.target.id==="syncpanel"&&!SYNC.pick){SYNC.open=false;return syncUI()}
+  const t=e.target.closest("[data-tab],[data-act],#reset,#bell,#syncChip,.rc[data-s]");if(!t)return;
+  if(t.id==="syncChip"){SYNC.open=true;SYNC.note=SYNC.note;return syncUI()}
   if(t.id==="bell"){ui.wopen=!ui.wopen;return render()}
   if(t.dataset.act==="wclose"){ui.wopen=false;return render()}
   if(t.classList.contains("rc")){const s=S.staff.find(x=>x.id===t.dataset.s);if(t.classList.contains("lv")||isLocked(s,t.dataset.i))return;
@@ -1304,7 +1418,7 @@ document.addEventListener("click",e=>{
     m.innerHTML=`<div style="grid-column:1/-1;font-size:11px;color:var(--mute);padding:2px 4px">Overwerk ${fmtMin(otv)}</div><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="-15">−15m</button><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="15">+15m</button><span></span><button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="">–</button>`+codeDefs().map(k=>`<button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="${esc(k.c)}" title="${esc(k.label)}" style="${cstyle(k)}">${esc(k.c)}</button>`).join("");
     document.body.appendChild(m);return}
   if(t.closest("#cmenu")){const mm=document.getElementById("cmenu");if(mm)mm.remove()}
-  if(t.id==="reset"){initDemo();ui.editing=null;return render()}
+  if(t.id==="reset"){if(SYNC.st==="live"&&!ui.resetArm){ui.resetArm=1;setTimeout(()=>{ui.resetArm=0;render()},5000);return render()}ui.resetArm=0;initDemo();ui.editing=null;save();return render()}
   if(t.dataset.tab){ui.tab=t.dataset.tab;ui.wopen=false;return render()}
   const a=t.dataset.act;
   if(a==="print"){try{window.print()}catch(x){}const m=document.getElementById("repmsg");if(m)m.textContent="Als er niets openging, blokkeert deze weergave het printen — gebruik 'Kopieer als tekst' of de printfunctie van je browser.";return}
@@ -1383,6 +1497,10 @@ document.addEventListener("click",e=>{
   else if(a==="plselclr"){ui.bsel=[]}
   else if(a==="pldelsel"){delSel();return}
   else if(a==="dsreset"){ui.dsPct=null}
+  else if(a==="syncclose"){SYNC.open=false;SYNC.note="";return syncUI()}
+  else if(a==="syncseed"){syncSeed();return}
+  else if(a==="syncreload"){syncReload();return}
+  else if(a==="synclink"){syncLink(document.getElementById("linkSel").value);return}
   else if(a==="headtoggle"){S.headIn=S.headIn||{};const m=S.headIn[t.dataset.w]=S.headIn[t.dataset.w]||{};m[t.dataset.d]=!headIn(t.dataset.w,t.dataset.d);save()}
   else if(a==="cpstart"){ui.cp={from:t.dataset.s,to:[],f:LIM.map(x=>x[0]).filter(k=>k!=="offDays")}}
   else if(a==="cpcancel"){ui.cp=null}
@@ -1482,6 +1600,7 @@ document.addEventListener("submit",e=>{
   save();render();
 });
 render();
+syncInit();
 </script>
 </body>
 </html>
