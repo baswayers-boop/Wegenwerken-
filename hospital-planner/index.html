@@ -308,6 +308,14 @@ function overviewBase(){
   <div class="card"><h2>Afdelingsstatus</h2><div class="scroll"><table><tr><th>Afdeling</th><th>Bezetting</th><th></th><th class="c">Personeel</th><th class="c">Tekorten</th><th>Contact</th></tr>
   ${ag.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c">${wardStaff(w.id).length}</td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td><td class="mini">${contactLine(w.id)}</td></tr>`}).join("")}</table></div></div></div>`}
 
+const LIM=[["maxDay","Max. uren per dag"],["maxWeek","Max. uren per week"],["minRest","Min. rust tussen diensten"],["minShiftGap","Min. vrije diensten ertussen"],["maxGap","Max. vrije dagen achter elkaar"],["noDouble","Geen dubbele diensten"],["allowed","Toegestane diensten"],["offDays","Vaste vrije dagen"]];
+function copyCard(list){const c=ui.cp;if(!c){const m=ui.cpMsg;ui.cpMsg=null;return m?`<p class="note" style="color:var(--accent)"><b>✓ ${m}</b></p>`:""}const src=S.staff.find(s=>s.id===c.from);if(!src){ui.cp=null;return ""}
+  return `<div class="card" style="border:2px solid var(--accent);margin-bottom:14px"><h2>Grenzen kopiëren van ${esc(src.name)}</h2>
+  <p class="mini" style="margin:0 0 6px">Kies welke grenzen je overneemt en naar wie. De overige gegevens (naam, functie, afdeling) blijven ongewijzigd.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:8px">${LIM.map(([k,l])=>`<label class="chk"><input type="checkbox" data-cp="f" data-k="${k}" ${c.f.includes(k)?"checked":""}> ${l}</label>`).join("")}</div>
+  <div class="tools" style="margin:0 0 6px"><span class="mini">Snel kiezen:</span><button class="btn" data-act="cpsel" data-m="role">Zelfde functie</button><button class="btn" data-act="cpsel" data-m="ward">Zelfde afdeling</button><button class="btn" data-act="cpsel" data-m="list">Alle getoonde personen</button><button class="btn" data-act="cpsel" data-m="none">Niemand</button></div>
+  <div style="display:flex;flex-wrap:wrap;gap:4px 14px;max-height:180px;overflow:auto;margin-bottom:8px">${S.staff.filter(s=>s.id!==c.from).map(s=>`<label class="chk"><input type="checkbox" data-cp="to" data-id="${s.id}" ${c.to.includes(s.id)?"checked":""}> ${esc(s.name)} <span class="mini">${nl(s.role)} · ${esc(wardName(s.ward))}</span></label>`).join("")}</div>
+  <button class="btn pri" data-act="cpdo" ${c.to.length&&c.f.length?"":"disabled"}>Kopieer naar ${c.to.length} ${c.to.length===1?"persoon":"personen"}</button> <button class="btn" data-act="cpcancel">Annuleren</button></div>`}
 function people(){
   const q=ui.pq.toLowerCase();
   const list=S.staff.filter(s=>(!ui.pw||s.ward===ui.pw)&&(!ui.pr||s.role===ui.pr)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)));
@@ -317,11 +325,12 @@ function people(){
   <input id="pq" placeholder="Zoek op naam of e-mail…" value="${esc(ui.pq)}"><button class="btn pri" data-act="newperson">+ Persoon toevoegen</button>
   <span class="note" style="margin:0">${list.length} van ${S.staff.length} personen · persoonsgegevens blijven alleen in deze browser</span></div>
   ${importCard("people")}
+  ${copyCard(list)}
   ${ui.editing?personForm():""}
   <div class="card"><div class="scroll"><table><tr><th>Naam</th><th>Functie</th><th>Niveau</th><th>Afdeling</th><th>Groep</th><th>E-mail</th><th>Telefoon</th><th>Grenzen</th><th class="c">Problemen</th><th></th></tr>
   ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${nl(s.role)}</td><td>N${s.grade} ${GRADES[s.grade]}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
   <td class="mini">≤${s.maxDay} u/dag · ≤${s.maxWeek} u/week · rust ≥${s.minRest} u · ≥${s.minShiftGap==null?1:s.minShiftGap} vrije dienst(en) ertussen · vrij ≤${s.maxGap} d${s.noDouble?" · geen dubbele":""}${s.allowed.length<3?" · alleen "+s.allowed.join("/"):""}${s.offDays.length?" · vrij "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
-  <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Bewerken</button></td></tr>`}).join("")}</table></div></div>
+  <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Bewerken</button> <button class="btn" data-act="cpstart" data-s="${s.id}" title="Neem de grenzen van deze persoon over voor anderen">Kopieer grenzen</button></td></tr>`}).join("")}</table></div></div>
   <div class="card" style="margin-top:14px"><h2>Groepen</h2><div class="scroll"><table><tr><th>Naam</th><th class="c">Leden</th><th>Samen inroosteren</th><th></th></tr>
   ${S.groups.map(g=>`<tr><td><input data-g="name" data-id="${g.id}" value="${esc(g.name)}"></td><td class="c">${S.staff.filter(s=>s.group===g.id).length}</td>
   <td><label class="chk"><input type="checkbox" data-g="together" data-id="${g.id}" ${g.together?"checked":""}> Auto-invullen zet leden in dezelfde dienst</label></td><td><button class="x" data-act="delgroup" data-id="${g.id}" title="Groep verwijderen">×</button></td></tr>`).join("")}</table></div>
@@ -1341,6 +1350,10 @@ document.addEventListener("click",e=>{
   else if(a==="plselroom"||a==="plselall"){const wid=ui.rw||S.wards[0].id,P=planOf(wid),rid=ui.fsel&&ui.fsel.t==="bed"?ui.fsel.id.split("|")[0]:null;ui.bsel=[];S.rooms.filter(r=>r.ward===wid&&r.active!==false).forEach(r=>{if(a==="plselall"||r.id===rid)for(let i=0;i<r.beds;i++)ui.bsel.push(r.id+"|"+i)});if(!ui.fsel||ui.fsel.t!=="bed")ui.fsel={t:"bed",id:ui.bsel[0]||""}}
   else if(a==="plselclr"){ui.bsel=[]}
   else if(a==="pldelsel"){delSel();return}
+  else if(a==="cpstart"){ui.cp={from:t.dataset.s,to:[],f:LIM.map(x=>x[0]).filter(k=>k!=="offDays")}}
+  else if(a==="cpcancel"){ui.cp=null}
+  else if(a==="cpsel"){const c=ui.cp,src=S.staff.find(s=>s.id===c.from),m=t.dataset.m,q=(ui.pq||"").toLowerCase();c.to=m==="none"?[]:S.staff.filter(s=>s.id!==c.from&&(m==="role"?s.role===src.role:m==="ward"?s.ward===src.ward:(!ui.pw||s.ward===ui.pw)&&(!ui.pr||s.role===ui.pr)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)))).map(s=>s.id)}
+  else if(a==="cpdo"){const c=ui.cp,src=S.staff.find(s=>s.id===c.from);if(src){S.staff.filter(s=>c.to.includes(s.id)).forEach(s=>c.f.forEach(k=>{s[k]=Array.isArray(src[k])?[...src[k]]:src[k]}));save();ui.cpMsg="Grenzen gekopieerd naar "+c.to.length+" "+(c.to.length===1?"persoon":"personen")+"."}ui.cp=null}
   else if(a==="plbedreset"){const wid=ui.rw||S.wards[0].id,P=planOf(wid);delete P.beds[t.dataset.id];commitPlan(wid,P)}
   else if(a==="plzoom"){const L=[1,2,4,8],i=Math.max(0,Math.min(3,L.indexOf(pz())+(+t.dataset.d)));ui.pz=L[i]}
   else if(a==="pledit"){ui.pedit=!ui.pedit;ui.fsel=null;ui.bsel=[]}
@@ -1396,6 +1409,7 @@ document.addEventListener("change",e=>{
   if(d.def){S.defaults[d.def]=t.type==="checkbox"?t.checked:Math.max(0,+t.value||0);return save()}
   if(d.g){const g=S.groups.find(x=>x.id===d.id);if(d.g==="name")g.name=t.value.trim()||g.name;else g.together=t.checked;save();return render()}
   if(d.lay!==undefined){const r=S.rooms.find(x=>x.id===d.lay);if(r){if(t.value)r.layout=t.value;else delete r.layout;const wid=r.ward,P=planOf(wid);delete P.beds[r.id];commitPlan(wid,P)}return render()}
+  if(d.cp){const c=ui.cp;if(c){if(d.cp==="f"){c.f=t.checked?[...new Set([...c.f,d.k])]:c.f.filter(x=>x!==d.k)}else{c.to=t.checked?[...new Set([...c.to,d.id])]:c.to.filter(x=>x!==d.id)}}return render()}
   if(d.bo!==undefined){S.bedOrient=t.value==="feet"?"feet":"par";const wid=ui.rw||S.wards[0].id,P=planOf(wid);S.rooms.filter(r=>r.ward===wid).forEach(r=>delete P.beds[r.id]);commitPlan(wid,P);return render()}
   if(d.bl!==undefined){S.bedLayout=S.bedLayout||{};S.bedLayout[d.bl]=t.value;const wid=ui.rw||S.wards[0].id,P=planOf(wid);S.rooms.filter(r=>r.ward===wid&&!r.layout&&(r.beds>=4?4:r.beds)===+d.bl).forEach(r=>delete P.beds[r.id]);commitPlan(wid,P);return render()}
   if(d.ang){const ang=((Math.round((+t.value||0)/15)*15)%360+360)%360;if(ui.fsel&&ui.fsel.t!=="bed")rotObj(()=>ang);else rotSel(()=>ang);return render()}
