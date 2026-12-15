@@ -1279,6 +1279,7 @@ function seedRooms(){S.rooms=S.rooms||[];S.wards.forEach((w,wi)=>{if(S.rooms.som
 const norm=()=>{if(!S.roomsSeeded){S.roomsSeeded=1;seedRooms()}
   S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;
   (S.custom||[]).forEach(k=>{if(k.c==="R"&&/aangevraagd/.test(k.label))k.label="Verlof (verzoek)"});
+  if(!S.headSeed){S.headSeed=1;S.headName=S.headName||{};const kw=S.wards.find(w=>w.id==="ped"||/kinder/i.test(w.name));if(kw&&!S.headName[kw.id])S.headName[kw.id]="Elke Troch"}
   if(!S.codeA){S.codeA=1;Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="A"}));
     S.staff.forEach(s=>{s.allowed=(s.allowed||[]).map(x=>x==="E"?"A":x)});(S.custom||[]).forEach(c=>{c.covers=(c.covers||[]).map(x=>x==="E"?"A":x)});
     S.requests.forEach(r=>{if(r.shift==="E")r.shift="A"});(S.extBook||[]).forEach(b=>{if(b.shift==="E")b.shift="A"});
