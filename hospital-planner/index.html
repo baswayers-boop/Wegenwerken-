@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hospital Resource Planner</title>
 <meta name="claude:search" content="An interactive hospital resource planning tool with demo data. Plan nurse rosters per ward with live coverage checks, track bed occupancy with a 7-day projection, and schedule operating theatre cases with conflict detection. Looks like a clean clinical operations dashboard with tabs; also known as a capacity and staffing planner.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#f5f7fa;--card:#fff;--ink:#16202c;--mute:#5b6878;--line:#e1e6ed;--accent:#0b6e8a;--accent-s:#e1f1f6;--ok:#1f8a57;--ok-s:#e0f3ea;--warn:#b86e00;--warn-s:#fdf0d8;--bad:#c4302b;--bad-s:#fbe3e1}
 @media(prefers-color-scheme:dark){:root{--bg:#10161d;--card:#18212b;--ink:#e6ecf2;--mute:#97a4b3;--line:#2a3541;--accent:#4fb8d6;--accent-s:#173642;--ok:#4fc58a;--ok-s:#173a2b;--warn:#e9a64a;--warn-s:#3d2f14;--bad:#f0706b;--bad-s:#401f1e}}
@@ -33,8 +34,10 @@ th{font-size:12px;color:var(--mute);font-weight:600}td.c,th.c{text-align:center}
 .a-bad{background:var(--bad-s)}.a-warn{background:var(--warn-s)}.a-ok{background:var(--ok-s)}
 .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 select,input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
-input[type=number]{width:64px}
-.cell{width:46px;border:1px solid var(--line);border-radius:6px;padding:4px 0;cursor:pointer;background:transparent;color:var(--ink);font:inherit;font-weight:600}
+input[type=number]{width:64px}textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:100%;min-height:54px}
+.hm{width:30px;text-align:center;padding:4px 0;font-size:11px;border-bottom:1px solid var(--line)}.h-ok{background:var(--ok-s);color:var(--ok)}.h-warn{background:var(--warn-s);color:var(--warn)}.h-bad{background:var(--bad-s);color:var(--bad);font-weight:700}
+.cell.viol{outline:2px solid var(--bad)}.cell.lock{opacity:.9;cursor:not-allowed}.chk{display:inline-flex;gap:4px;align-items:center;margin-right:10px;font-size:13px;color:var(--ink)}.chk input{width:auto}.fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.fg label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}.fg label.wide{grid-column:1/-1}.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:middle}.mini{font-size:12px;color:var(--mute)}
+.cell{width:58px;border:1px solid var(--line);border-radius:6px;padding:4px 0;cursor:pointer;background:transparent;color:var(--ink);font:inherit;font-weight:600}
 .s-D{background:#e1f1f6;color:#0b6e8a;border-color:transparent}.s-E{background:#fdf0d8;color:#b86e00;border-color:transparent}.s-N{background:#e6e3f7;color:#4b3fa8;border-color:transparent}.s-O{color:var(--mute)}
 @media(prefers-color-scheme:dark){.s-D{background:#173642;color:#4fb8d6}.s-E{background:#3d2f14;color:#e9a64a}.s-N{background:#2a2750;color:#a79cff}}
 .cov-ok{background:var(--ok-s);color:var(--ok)}.cov-bad{background:var(--bad-s);color:var(--bad);font-weight:700}
@@ -48,10 +51,11 @@ input[type=number]{width:64px}
 .blk.clash{background:var(--bad);outline:2px solid var(--bad)}
 .note{color:var(--mute);font-size:12px;margin-top:8px}
 .form{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.form label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
+@media print{.no-print,header,nav{display:none!important}body{background:#fff;color:#000}main{max-width:none;padding:0}.card{break-inside:avoid;border-color:#bbb}}
 </style>
 </head>
 <body>
-<header>
+<header class="no-print">
   <h1>Hospital Resource Planner<small id="sub"></small></h1>
   <nav id="nav"></nav>
   <label style="font-size:12px;color:var(--mute)">Shift model <select id="modelSel"><option value="3">3 shifts / day (8 h)</option><option value="2">2 shifts / day (12 h)</option></select></label>
@@ -61,16 +65,19 @@ input[type=number]{width:64px}
 <script>
 "use strict";
 const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
-const SHIFTS3=[["D","Day 07–15"],["E","Evening 15–23"],["N","Night 23–07"]];
-const SHIFTS2=[["D","Day 07–19"],["N","Night 19–07"]];
-const KEY="hospital-planner-v2";
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KEY="hospital-planner-v3";
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const isoOf=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const monday=(()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d})();
-const dateOf=i=>{const d=new Date(monday);d.setDate(d.getDate()+i);return d.toLocaleDateString(undefined,{day:"numeric",month:"short"})};
+const weekIso=i=>{const d=new Date(monday);d.setDate(d.getDate()+i);return isoOf(d)};
+const fmt=iso=>new Date(iso+"T00:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
+const dateOf=i=>fmt(weekIso(i)).replace(/,? \d{4}$/,"");
+const range=(a,b)=>{const o=[],d=new Date(a+"T00:00:00");while(isoOf(d)<=b&&o.length<400){o.push(isoOf(d));d.setDate(d.getDate()+1)}return o};
 let rnd=7;const rand=()=>(rnd=(rnd*1664525+1013904223)%4294967296)/4294967296;
 
+/* ---------- demo data ---------- */
 function demo(){
-  rnd=7;
   const wards=[
     {id:"icu",name:"Intensive Care",beds:6,occ:5,ratio:2,adm:1,dis:1},
     {id:"ed",name:"Emergency Obs.",beds:8,occ:6,ratio:4,adm:4,dis:4},
@@ -78,78 +85,359 @@ function demo(){
     {id:"med",name:"General Medicine",beds:16,occ:12,ratio:6,adm:4,dis:3},
     {id:"ped",name:"Paediatrics",beds:8,occ:5,ratio:5,adm:2,dis:2},
     {id:"mat",name:"Maternity",beds:8,occ:6,ratio:4,adm:2,dis:2}];
+  const groups=[{id:"g1",name:"Team A",together:true},{id:"g2",name:"Team B",together:true},{id:"g3",name:"Team C",together:true},{id:"g4",name:"Float pool",together:false}];
+  const defaults={maxDay:12,maxWeek:48,minRest:11,maxGap:4,noDouble:true};
   const first=["Anna","Ben","Carla","David","Elif","Farah","Giulia","Hugo","Ines","Jonas","Kim","Lena","Marco","Nadia","Omar","Petra","Quinn","Rosa","Sven","Tara","Uma","Victor","Wen","Yara","Zoe"];
   const last=["Berg","Chen","Dubois","Evans","Fischer","Garcia","Haddad","Ivanov","Jansen","Kaya","Lopez","Meyer","Novak","Okafor","Patel","Rossi","Silva","Tanaka","Visser","Weber"];
-  const staff=[],roster={};let n=0;
   const counts={icu:11,ed:7,surg:11,med:10,ped:4,mat:7}; // 50 nurses in total
+  const staff=[],roster={};let n=0;
   wards.forEach(w=>{for(let i=0;i<counts[w.id];i++){
-    const id="s"+(n++);staff.push({id,name:first[n%first.length]+" "+last[(n*7)%last.length],ward:w.id});
-    roster[id]=DAYS.map(()=>{const r=rand();return r<.2?"":r<.6?"D":r<.8?"E":"N"});
-  }});
+    const id="s"+n,f=first[n%first.length],l=last[(n*7)%last.length];
+    staff.push({id,name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","E","N"],offDays:[],note:""});
+    roster[id]=DAYS.map(()=>"");n++;}});
+  Object.assign(staff[3],{allowed:["D"],offDays:[5,6],note:"Days only, no weekends"});
+  Object.assign(staff[7],{maxDay:6,maxWeek:30,note:"School hours"});
+  Object.assign(staff[12],{noDouble:false,maxDay:16,minRest:8,note:"Volunteers for double shifts"});
+  Object.assign(staff[20],{allowed:["N"],note:"Night shifts only"});
+  const R=(staff,type,from,to,o={})=>({id:"r"+Math.random().toString(36).slice(2,8),staff:"s"+staff,type,from,to,prio:1,shift:"",note:"",status:"Pending",...o});
+  const requests=[
+    R(0,"Holiday","2026-12-23","2026-12-31"),R(1,"Holiday","2026-12-28","2027-01-03"),
+    R(2,"Holiday","2026-12-24","2026-12-26",{status:"Approved"}),R(3,"Holiday","2026-12-23","2027-01-01"),
+    R(4,"Holiday","2026-12-17","2026-12-18",{status:"Approved"}),R(5,"Day off","2026-12-19","2026-12-19",{status:"Approved"}),
+    R(6,"Shift wish","2026-12-16","2026-12-18",{shift:"N",note:"Prefers nights",status:"Approved"}),
+    R(7,"Non-standard","2026-12-01","2027-03-31",{note:"Max 6 h/day, school hours 09–15",status:"Approved"}),
+    R(11,"Holiday","2026-12-22","2027-01-02",{prio:2}),R(9,"Holiday","2027-07-05","2027-07-19"),R(10,"Holiday","2027-07-12","2027-07-26",{prio:2}),
+    R(18,"Holiday","2026-12-24","2027-01-02"),R(19,"Holiday","2026-12-27","2027-01-04",{prio:3})];
+  const custom=[
+    {c:"H",label:"Holiday",kind:"absence",credit:8,color:"#2f9e6b"},
+    {c:"R",label:"Day off (requested)",kind:"absence",credit:8,color:"#7a8696"},
+    {c:"S",label:"Sick leave",kind:"absence",credit:8,color:"#d9534f"},
+    {c:"T",label:"Training",kind:"work",start:9,end:17,covers:[],color:"#a05bd0"},
+    {c:"LD",label:"Long day",kind:"work",start:7,end:19,covers:["D","E"],color:"#d4568b"},
+    {c:"DD",label:"Double shift",kind:"work",start:7,end:23,covers:["D","E"],color:"#c4302b"}];
+  const seasons=[{id:"z1",name:"Christmas & New Year",from:"2026-12-21",to:"2027-01-04",cap:25},{id:"z2",name:"Summer 2027",from:"2027-07-01",to:"2027-08-31",cap:30}];
   const cases=[
-    {id:"c1",or:0,day:0,start:480,dur:150,label:"Hip replacement",surgeon:"Dr. Visser"},
-    {id:"c2",or:0,day:0,start:660,dur:120,label:"Knee arthroscopy",surgeon:"Dr. Visser"},
-    {id:"c3",or:1,day:0,start:450,dur:180,label:"Bowel resection",surgeon:"Dr. Patel"},
-    {id:"c4",or:1,day:0,start:600,dur:90,label:"Hernia repair",surgeon:"Dr. Okafor"},
-    {id:"c5",or:2,day:0,start:540,dur:240,label:"CABG",surgeon:"Dr. Chen"},
-    {id:"c6",or:3,day:0,start:480,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
-    {id:"c7",or:3,day:0,start:570,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
-    {id:"c8",or:0,day:1,start:480,dur:200,label:"Spinal fusion",surgeon:"Dr. Meyer"},
+    {id:"c1",or:0,day:0,start:480,dur:150,label:"Hip replacement",surgeon:"Dr. Visser"},{id:"c2",or:0,day:0,start:660,dur:120,label:"Knee arthroscopy",surgeon:"Dr. Visser"},
+    {id:"c3",or:1,day:0,start:450,dur:180,label:"Bowel resection",surgeon:"Dr. Patel"},{id:"c4",or:1,day:0,start:600,dur:90,label:"Hernia repair",surgeon:"Dr. Okafor"},
+    {id:"c5",or:2,day:0,start:540,dur:240,label:"CABG",surgeon:"Dr. Chen"},{id:"c6",or:3,day:0,start:480,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
+    {id:"c7",or:3,day:0,start:570,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},{id:"c8",or:0,day:1,start:480,dur:200,label:"Spinal fusion",surgeon:"Dr. Meyer"},
     {id:"c9",or:2,day:1,start:480,dur:120,label:"Appendectomy",surgeon:"Dr. Novak"}];
-  return{model:3,wards,staff,roster,cases,ors:["OR 1","OR 2","OR 3 (Cardiac)","OR 4 (Day surgery)"]};
+  return{model:3,wards,groups,defaults,staff,roster,requests,custom,seasons,cases,ors:["OR 1","OR 2","OR 3 (Cardiac)","OR 4 (Day surgery)"]};
 }
 let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!S.wards||!S.model)S=demo();
-const SH=()=>S.model===2?SHIFTS2:SHIFTS3;
-const maxShifts=()=>S.model===2?4:5;
-const ui={tab:"overview",ward:"icu",day:0};
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const ui={tab:"overview",ward:"icu",group:"",day:0,season:"z1",pw:"",pg:"",pq:"",editing:null,rs:"",
+  rep:{ward:"",group:"",secs:{kpi:1,period:1,wards:1,staff:1,leave:1,seasons:1,viol:1}}};
+const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
-/* ---- calculations ---- */
+/* ---------- codes & rules ---------- */
+const BASE3=[{c:"D",label:"Day",start:7,end:15,color:"#2a9bbd"},{c:"E",label:"Evening",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Night",start:23,end:31,color:"#7a6cf0"}];
+const BASE2=[{c:"D",label:"Day",start:7,end:19,color:"#2a9bbd"},{c:"N",label:"Night",start:19,end:31,color:"#7a6cf0"}];
+const base=()=>(S.model===2?BASE2:BASE3).map(b=>({...b,kind:"work",covers:[b.c],builtin:true}));
+const codeDefs=()=>base().concat(S.custom);
+const code=c=>codeDefs().find(x=>x.c===c)||(c?{c,label:c,kind:"absence",credit:0,covers:[],color:"#888"}:null);
+const hrs=k=>k&&k.kind==="work"?k.end-k.start:0;
+const cstyle=k=>k?`background:color-mix(in srgb,${k.color} 18%,transparent);color:${k.color};border-color:transparent`:"";
+const LEAVECODE={Holiday:"H","Day off":"R"};
+let LEAVE={};
+function buildLeave(){LEAVE={};if(!S)return;S.requests.forEach(r=>{if(r.status==="Approved"&&LEAVECODE[r.type]){const m=LEAVE[r.staff]||(LEAVE[r.staff]={});range(r.from,r.to).forEach(i=>m[i]=LEAVECODE[r.type])}})}
+const leaveAt=(s,d)=>(LEAVE[s.id]||{})[weekIso(d)]||"";
+const cellCode=(s,d)=>leaveAt(s,d)||(S.roster[s.id]||[])[d]||"";
+
+const RULES={rest:"Minimum rest between shifts",maxDay:"Max hours per day",week:"Max hours per week",gap:"Max gap between shifts",double:"Double shift not allowed",schedule:"Non-standard schedule (allowed shifts / days off)"};
+function violations(s){
+  const v=[],cs=DAYS.map((_,d)=>code(cellCode(s,d))),w=k=>k&&k.kind==="work";let tot=0;
+  cs.forEach((k,d)=>{if(!w(k))return;tot+=hrs(k);
+    if(hrs(k)>s.maxDay)v.push({d,r:"maxDay",m:`${DAYS[d]}: ${hrs(k)} h > ${s.maxDay} h/day`});
+    if(s.noDouble&&k.covers.length>1)v.push({d,r:"double",m:`${DAYS[d]}: double shift (${k.c})`});
+    if(k.covers.some(x=>!s.allowed.includes(x)))v.push({d,r:"schedule",m:`${DAYS[d]}: ${k.c} not in allowed shifts`});
+    if(s.offDays.includes(d))v.push({d,r:"schedule",m:`${DAYS[d]}: marked unavailable`});
+    if(d<6&&w(cs[d+1])){const rest=cs[d+1].start+24-k.end;if(rest<s.minRest)v.push({d:d+1,r:"rest",m:`${DAYS[d+1]}: only ${rest} h rest after ${DAYS[d]} (min ${s.minRest})`})}});
+  if(tot>s.maxWeek)v.push({d:null,r:"week",m:`${tot} h this week > ${s.maxWeek} h`});
+  let run=0;cs.forEach((k,d)=>{if(!k){run++;if(run>s.maxGap)v.push({d,r:"gap",m:`${DAYS[d]}: ${run} days off in a row (max ${s.maxGap})`})}else run=0});
+  return v;
+}
+const weekHours=s=>DAYS.reduce((t,_,d)=>t+hrs(code(cellCode(s,d))),0);
+
+/* ---------- staffing maths ---------- */
 const need=(w,sh)=>Math.max(1,Math.ceil(w.occ/(sh==="N"?w.ratio*1.5:w.ratio)));
-const nurses=()=>S.staff.length;
 const wardStaff=id=>S.staff.filter(s=>s.ward===id);
-const have=(w,d,sh)=>wardStaff(w.id).filter(s=>(S.roster[s.id]||[])[d]===sh).length;
-function gaps(w){const g=[];for(let d=0;d<7;d++)SH().forEach(([c])=>{const h=have(w,d,c),n=need(w,c);if(h<n)g.push({d,c,h,n})});return g}
+const have=(w,d,sh)=>wardStaff(w.id).filter(s=>{const k=code(cellCode(s,d));return k&&k.kind==="work"&&k.covers.includes(sh)}).length;
+const gaps=w=>{const g=[];for(let d=0;d<7;d++)base().forEach(({c})=>{const h=have(w,d,c),n=need(w,c);if(h<n)g.push({d,c,h,n})});return g};
 const proj=(w,d)=>Math.max(0,Math.min(w.beds,w.occ+d*(w.adm-w.dis)));
 const pct=(a,b)=>b?Math.round(100*a/b):0;
 const tone=p=>p>=95?"bad":p>=85?"warn":"ok";
-const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
-function clashes(){const set=new Set();S.cases.forEach(a=>S.cases.forEach(b=>{if(a.id<b.id&&a.or===b.or&&a.day===b.day&&a.start<b.start+b.dur&&b.start<a.start+a.dur){set.add(a.id);set.add(b.id)}}));return set}
-const orUtil=(o)=>{const m=S.cases.filter(c=>c.or===o&&c.day===ui.day).reduce((t,c)=>t+c.dur,0);return pct(m,720)};
+const hm=m=>pad(Math.floor(m/60))+":"+pad(m%60);
+const groupName=id=>(S.groups.find(g=>g.id===id)||{name:"—"}).name;
+const wardName=id=>(S.wards.find(w=>w.id===id)||{name:"?"}).name;
+const staffName=id=>(S.staff.find(s=>s.id===id)||{name:"(removed)"}).name;
+const allViol=()=>S.staff.flatMap(s=>violations(s).map(x=>({...x,s})));
 
-/* ---- views ---- */
+function autofill(wid){
+  const w=S.wards.find(x=>x.id===wid),st=wardStaff(wid);
+  for(let d=0;d<7;d++)base().forEach(({c})=>{
+    let h=have(w,d,c);const n=need(w,c);
+    const wish=s=>S.requests.some(r=>r.staff===s.id&&r.type==="Shift wish"&&r.status==="Approved"&&r.shift===c&&r.from<=weekIso(d)&&weekIso(d)<=r.to);
+    const together=s=>{const g=S.groups.find(x=>x.id===s.group);return g&&g.together&&S.staff.some(o=>o!==s&&o.group===s.group&&(()=>{const k=code(cellCode(o,d));return k&&k.kind==="work"&&k.covers.includes(c)})())};
+    const cand=st.filter(s=>!cellCode(s,d)).map(s=>({s,sc:weekHours(s)-(wish(s)?60:0)-(together(s)?30:0)})).sort((a,b)=>a.sc-b.sc);
+    for(const {s} of cand){if(h>=n)break;const nv=()=>violations(s).filter(v=>v.r!=="gap").length,before=nv();S.roster[s.id][d]=c;
+      if(nv()>before)S.roster[s.id][d]="";else h++}
+  });
+}
+const autofillAll=()=>S.wards.forEach(w=>autofill(w.id));
+function initDemo(){rnd=7;S=demo();buildLeave();autofillAll();save()}
+if(!S||!S.wards||!S.requests)initDemo();else buildLeave();
+
+/* ---------- holiday maths ---------- */
+const onLeave=(wid,iso,sts)=>wardStaff(wid).filter(s=>S.requests.some(r=>r.staff===s.id&&LEAVECODE[r.type]&&sts.includes(r.status)&&r.from<=iso&&iso<=r.to)).length;
+const capOf=(wid,se)=>Math.max(1,Math.floor(wardStaff(wid).length*se.cap/100));
+function overCap(r){const s=S.staff.find(x=>x.id===r.staff);if(!s||!LEAVECODE[r.type])return false;
+  return S.seasons.some(se=>range(r.from<se.from?se.from:r.from,r.to>se.to?se.to:r.to).some(i=>onLeave(s.ward,i,["Approved"])+(r.status==="Approved"?0:1)>capOf(s.ward,se)))}
+
+/* ---------- views ---------- */
 function overview(){
   const beds=S.wards.reduce((t,w)=>t+w.beds,0),occ=S.wards.reduce((t,w)=>t+w.occ,0);
-  const allGaps=S.wards.map(w=>({w,g:gaps(w)})),totalGaps=allGaps.reduce((t,x)=>t+x.g.length,0);
-  const cl=clashes();const util=Math.round(S.ors.reduce((t,_,i)=>t+orUtil(i),0)/S.ors.length);
+  const ag=S.wards.map(w=>({w,g:gaps(w)})),tg=ag.reduce((t,x)=>t+x.g.length,0),viol=allViol(),cl=clashes();
+  const pend=S.requests.filter(r=>r.status==="Pending").length,over=S.requests.filter(r=>r.status!=="Denied"&&overCap(r)).length;
   const al=[];
   S.wards.forEach(w=>{const p=pct(w.occ,w.beds);if(p>=95)al.push(["bad",`${w.name} is at ${p}% occupancy (${w.beds-w.occ} beds free).`]);
-    const full=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(full>0&&p<95)al.push(["warn",`${w.name} is projected to be full by ${DAYS[full]} ${dateOf(full)}.`])});
-  allGaps.forEach(({w,g})=>{if(g.length)al.push([g.length>5?"bad":"warn",`${w.name}: ${g.length} understaffed shift${g.length>1?"s":""} this week (first: ${DAYS[g[0].d]} ${g[0].c}, ${g[0].h}/${g[0].n} nurses).`])});
-  if(cl.size)al.push(["bad",`${cl.size} theatre cases overlap in the same room — see Theatres.`]);
+    const f=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(f>0&&p<95)al.push(["warn",`${w.name} is projected to be full by ${DAYS[f]} ${dateOf(f)}.`])});
+  ag.forEach(({w,g})=>{if(g.length)al.push([g.length>5?"bad":"warn",`${w.name}: ${g.length} understaffed shift${g.length>1?"s":""} this week (first: ${DAYS[g[0].d]} ${g[0].c}, ${g[0].h}/${g[0].n}).`])});
+  if(viol.length)al.push(["warn",`${viol.length} roster rule violation${viol.length>1?"s":""} — see Staff roster / Report.`]);
+  if(pend)al.push(["warn",`${pend} requests waiting for a decision.`]);
+  if(over)al.push(["bad",`${over} holiday requests would exceed a holiday-season cap.`]);
+  if(cl.size)al.push(["bad",`${cl.size} theatre cases overlap in the same room.`]);
   if(!al.length)al.push(["ok","No capacity, staffing or scheduling issues detected."]);
+  const kp=(l,v,t,s)=>`<div class="card kpi"><div class="l">${l}</div><div class="v ${t}">${v}</div><div class="s">${s}</div></div>`;
   return `<div class="grid kpis">
-   <div class="card kpi"><div class="l">Bed occupancy</div><div class="v ${tone(pct(occ,beds))}">${pct(occ,beds)}%</div><div class="s">${occ} of ${beds} beds · ${beds-occ} free</div></div>
-   <div class="card kpi"><div class="l">Understaffed shifts (week)</div><div class="v ${totalGaps?totalGaps>10?"bad":"warn":"ok"}">${totalGaps}</div><div class="s">across ${S.wards.length} wards · ${S.staff.length} nurses</div></div>
-   <div class="card kpi"><div class="l">Theatre utilisation (${DAYS[ui.day]})</div><div class="v">${util}%</div><div class="s">${S.cases.filter(c=>c.day===ui.day).length} cases booked</div></div>
-   <div class="card kpi"><div class="l">Scheduling conflicts</div><div class="v ${cl.size?"bad":"ok"}">${cl.size}</div><div class="s">overlapping theatre cases</div></div></div>
+   ${kp("Bed occupancy",pct(occ,beds)+"%",tone(pct(occ,beds)),`${occ} of ${beds} beds`)}
+   ${kp("Understaffed shifts (week)",tg,tg?tg>10?"bad":"warn":"ok",`${S.staff.length} nurses · ${S.wards.length} wards`)}
+   ${kp("Rule violations",viol.length,viol.length?"warn":"ok","rest, hours, schedule rules")}
+   ${kp("Open requests",pend,pend?"warn":"ok",`${S.requests.length} total`)}
+   ${kp("Theatre use ("+DAYS[ui.day]+")",Math.round(S.ors.reduce((t,_,i)=>t+orUtil(i),0)/S.ors.length)+"%",cl.size?"bad":"",`${cl.size} conflicts`)}</div>
   <div class="grid two"><div class="card"><h2>Alerts</h2><ul class="alerts">${al.map(([t,m])=>`<li class="a-${t}">${esc(m)}</li>`).join("")}</ul></div>
-  <div class="card"><h2>Ward status</h2><div class="scroll"><table><tr><th>Ward</th><th>Occupancy</th><th></th><th class="c">Gaps</th></tr>
-  ${allGaps.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td></tr>`}).join("")}</table></div></div></div>`}
+  <div class="card"><h2>Ward status</h2><div class="scroll"><table><tr><th>Ward</th><th>Occupancy</th><th></th><th class="c">Staff</th><th class="c">Gaps</th></tr>
+  ${ag.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c">${wardStaff(w.id).length}</td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td></tr>`}).join("")}</table></div></div></div>`}
+
+function people(){
+  const q=ui.pq.toLowerCase();
+  const list=S.staff.filter(s=>(!ui.pw||s.ward===ui.pw)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)));
+  return `<div class="tools"><label>Ward <select id="pw"><option value="">All</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.pw===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Group <select id="pg"><option value="">All</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.pg===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+  <input id="pq" placeholder="Search name or email…" value="${esc(ui.pq)}"><button class="btn pri" data-act="newperson">+ Add person</button>
+  <span class="note" style="margin:0">${list.length} of ${S.staff.length} people · personal data is kept only in this browser</span></div>
+  ${importCard("people")}
+  ${ui.editing?personForm():""}
+  <div class="card"><div class="scroll"><table><tr><th>Name</th><th>Ward</th><th>Group</th><th>Email</th><th>Phone</th><th>Limits</th><th class="c">Issues</th><th></th></tr>
+  ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
+  <td class="mini">≤${s.maxDay} h/day · ≤${s.maxWeek} h/wk · rest ≥${s.minRest} h · gap ≤${s.maxGap} d${s.noDouble?" · no doubles":""}${s.allowed.length<3?" · only "+s.allowed.join("/"):""}${s.offDays.length?" · off "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
+  <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Edit</button></td></tr>`}).join("")}</table></div></div>
+  <div class="card" style="margin-top:14px"><h2>Groups</h2><div class="scroll"><table><tr><th>Name</th><th class="c">Members</th><th>Schedule together</th><th></th></tr>
+  ${S.groups.map(g=>`<tr><td><input data-g="name" data-id="${g.id}" value="${esc(g.name)}"></td><td class="c">${S.staff.filter(s=>s.group===g.id).length}</td>
+  <td><label class="chk"><input type="checkbox" data-g="together" data-id="${g.id}" ${g.together?"checked":""}> Auto-fill puts members on the same shift</label></td><td><button class="x" data-act="delgroup" data-id="${g.id}" title="Delete group">×</button></td></tr>`).join("")}</table></div>
+  <form class="form" id="addGroup" style="margin-top:10px"><label>New group<input name="name" required placeholder="e.g. Team D"></label><button class="btn">Add group</button></form></div>`}
+
+function personForm(){
+  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",...S.defaults,allowed:["D","E","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
+  if(!s)return "";
+  const n=(k,l,min=0)=>`<label>${l}<input type="number" name="${k}" min="${min}" value="${s[k]}"></label>`;
+  return `<form class="card" id="personForm" style="margin-bottom:14px;border-color:var(--accent)"><h2>${s.id?"Edit "+esc(s.name):"New person"}</h2><div class="fg">
+  <label>Full name<input name="name" required value="${esc(s.name)}"></label><label>Email<input type="email" name="email" value="${esc(s.email)}"></label><label>Phone<input name="phone" value="${esc(s.phone)}"></label>
+  <label>Ward<select name="ward">${S.wards.map(w=>`<option value="${w.id}" ${s.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Group<select name="group"><option value="">— none —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+  ${n("maxDay","Max hours per day",1)}${n("maxWeek","Max hours per week",1)}${n("minRest","Min rest between shifts (h)")}${n("maxGap","Max days off in a row")}
+  <label class="wide">Rules<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> No double shifts</label></span></label>
+  <label class="wide">Allowed shifts (non-standard schedule)<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Day",E:"Evening",N:"Night"}[c]}</label>`).join("")}</span></label>
+  <label class="wide">Unavailable weekdays<span>${DAYS.map((d,i)=>`<label class="chk"><input type="checkbox" name="off" value="${i}" ${s.offDays.includes(i)?"checked":""}> ${d}</label>`).join("")}</span></label>
+  <label class="wide">Note<textarea name="note">${esc(s.note)}</textarea></label></div>
+  <div class="tools" style="margin:12px 0 0"><button class="btn pri">Save</button><button type="button" class="btn" data-act="cancel">Cancel</button>${s.id?`<button type="button" class="btn" data-act="delperson" data-s="${s.id}" style="color:var(--bad)">Delete person</button>`:""}</div></form>`}
+
+function requests(){
+  const list=S.requests.filter(r=>!ui.rs||r.status===ui.rs).sort((a,b)=>a.from.localeCompare(b.from));
+  const se=S.seasons.find(x=>x.id===ui.season)||S.seasons[0];
+  return importCard("requests")+`<div class="card"><h2>Holiday seasons</h2>
+  <div class="tools"><label>Season <select id="seasonSel">${S.seasons.map(x=>`<option value="${x.id}" ${x.id===se.id?"selected":""}>${esc(x.name)} (${fmt(x.from)} – ${fmt(x.to)})</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">Cap: at most ${se.cap}% of a ward's staff on leave on the same day. Pending requests count as demand.</span></div>${seasonView(se)}
+  <form class="form" id="addSeason" style="margin-top:12px"><label>Season name<input name="name" required></label><label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label>
+  <label>Max % off<input type="number" name="cap" min="5" max="100" value="25"></label><button class="btn">Add season</button>${S.seasons.length>1?`<button type="button" class="btn" data-act="delseason" data-id="${se.id}">Delete selected</button>`:""}</form></div>
+  <div class="card" style="margin-top:14px"><h2>Requests & wishlist</h2>
+  <div class="tools"><label>Status <select id="rs"><option value="">All</option>${["Pending","Approved","Denied"].map(x=>`<option ${ui.rs===x?"selected":""}>${x}</option>`).join("")}</select></label></div>
+  <div class="scroll"><table><tr><th>Person</th><th>Type</th><th>From – to</th><th class="c">Wish #</th><th>Details</th><th>Status</th><th></th></tr>
+  ${list.map(r=>`<tr><td>${esc(staffName(r.staff))}<div class="mini">${esc(wardName((S.staff.find(s=>s.id===r.staff)||{}).ward))}</div></td><td>${r.type}</td><td>${fmt(r.from)} – ${fmt(r.to)}</td><td class="c">${r.type==="Holiday"?r.prio:""}</td>
+  <td class="mini" style="white-space:normal">${r.shift?"Shift "+r.shift+" ":""}${esc(r.note)}</td>
+  <td><span class="pill p-${r.status==="Approved"?"ok":r.status==="Denied"?"bad":"warn"}">${r.status}</span>${r.status!=="Denied"&&overCap(r)?` <span class="pill p-bad" title="Approving would exceed the season cap">over cap</span>`:""}</td>
+  <td><button class="btn" data-act="req" data-v="Approved" data-r="${r.id}">Approve</button> <button class="btn" data-act="req" data-v="Denied" data-r="${r.id}">Deny</button> <button class="x" data-act="req" data-v="del" data-r="${r.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">No requests.</td></tr>`}</table></div>
+  <form class="form" id="addReq" style="margin-top:12px"><label>Person<select name="staff">${S.staff.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>
+  <label>Type<select name="type"><option>Holiday</option><option>Day off</option><option>Shift wish</option><option>Non-standard</option></select></label>
+  <label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label>
+  <label>Wish # (1 = top)<input type="number" name="prio" min="1" max="5" value="1"></label>
+  <label>Shift (for shift wish)<select name="shift"><option value="">—</option><option>D</option><option>E</option><option>N</option></select></label>
+  <label>Note<input name="note" placeholder="optional"></label><button class="btn pri">Add request</button></form>
+  <p class="note">Approved <b>Holiday</b> and <b>Day off</b> requests appear in the roster as H / R, count as absence and block auto-fill. Approved <b>Shift wishes</b> are preferred by auto-fill. <b>Non-standard</b> requests are recorded as notes; to enforce them, set allowed shifts / unavailable days on the person.</p></div>`}
+
+function seasonView(se){
+  const days=range(se.from,se.to);
+  return `<div class="scroll"><table><tr><th>Ward</th><th class="c">Staff</th><th class="c">Cap</th><th class="c">Peak approved</th><th class="c">Peak incl. pending</th><th></th>${days.map(i=>`<th class="hm" title="${fmt(i)}">${+i.slice(8)}</th>`).join("")}</tr>
+  ${S.wards.map(w=>{const cap=capOf(w.id,se);const a=days.map(i=>onLeave(w.id,i,["Approved"])),b=days.map(i=>onLeave(w.id,i,["Approved","Pending"]));
+  const pa=Math.max(0,...a),pb=Math.max(0,...b),t=pb>cap?"bad":pb===cap?"warn":"ok";
+  return `<tr><td>${esc(w.name)}</td><td class="c">${wardStaff(w.id).length}</td><td class="c">${cap}</td><td class="c">${pa}</td><td class="c">${pb}</td><td><span class="pill p-${t}">${t==="bad"?"over cap":t==="warn"?"at cap":"ok"}</span></td>
+  ${b.map((n,k)=>`<td class="hm ${n>cap?"h-bad":n===cap&&n?"h-warn":n?"h-ok":""}" title="${fmt(days[k])}: ${a[k]} approved, ${n-a[k]} pending">${n||""}</td>`).join("")}</tr>`}).join("")}</table></div>`}
 
 function roster(){
-  const w=S.wards.find(x=>x.id===ui.ward),st=wardStaff(w.id);
+  const w=S.wards.find(x=>x.id===ui.ward);
+  const st=wardStaff(w.id).filter(s=>!ui.group||s.group===ui.group);
+  const rows=st.map(s=>{const vs=violations(s),r=S.roster[s.id];
+    return `<tr><td>${esc(s.name)}<div class="mini">${esc(groupName(s.group))}</div></td>${DAYS.map((_,d)=>{const lv=leaveAt(s,d);
+      if(lv)return `<td class="c"><select class="cell lock" disabled title="Approved leave" style="${cstyle(code(lv))}"><option>${lv}</option></select></td>`;
+      const c=r[d],bad=vs.some(v=>v.d===d);
+      return `<td class="c"><select class="cell ${bad?"viol":""}" data-act="cellsel" data-s="${s.id}" data-d="${d}" style="${cstyle(code(c))}" ${bad?`title="${esc(vs.filter(v=>v.d===d).map(v=>v.m).join("; "))}"`:""}><option value="">–</option>${codeDefs().map(k=>`<option value="${k.c}" ${c===k.c?"selected":""}>${k.c}</option>`).join("")}</select></td>`}).join("")}
+      <td class="c ${vs.some(v=>v.r==="week")?"bad":""}">${weekHours(s)}</td><td class="c">${vs.length?`<span class="pill p-warn" title="${esc(vs.map(v=>v.m).join("\n"))}">⚠ ${vs.length}</span>`:""}</td></tr>`}).join("");
   return `<div class="tools"><label>Ward <select id="wardSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===ui.ward?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <label>Group <select id="groupSel"><option value="">All</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
   <button class="btn pri" data-act="autofill">Auto-fill gaps</button><button class="btn" data-act="clearward">Clear ward week</button>
-  <span class="note" style="margin:0">Click a cell to cycle ${S.model===2?"Day → Night → Off":"Day → Evening → Night → Off"}. Auto-fill respects max ${maxShifts()} shifts per person.</span></div>
-  <div class="card"><h2>Required nurses (from ${w.occ} patients, 1:${w.ratio} days/evenings, 1:${w.ratio*1.5} nights)</h2><div class="scroll"><table>
+  <span class="note" style="margin:0">Auto-fill follows each person's limits, approved leave, shift wishes and group settings. Hover ⚠ for details. Add people in the People tab.</span></div>
+  <div class="card"><h2>Required vs rostered nurses (${w.occ} patients, 1:${w.ratio} day/evening, 1:${w.ratio*1.5} night)</h2><div class="scroll"><table>
   <tr><th>Shift</th>${DAYS.map((d,i)=>`<th class="c">${d}<br><span style="font-weight:400">${dateOf(i)}</span></th>`).join("")}</tr>
-  ${SH().map(([c,l])=>`<tr><td>${l}</td>${DAYS.map((_,d)=>{const h=have(w,d,c),n=need(w,c);return `<td class="c"><span class="pill ${h>=n?"cov-ok":"cov-bad"}">${h}/${n}</span></td>`}).join("")}</tr>`).join("")}</table></div></div>
-  <div class="card" style="margin-top:14px"><h2>Roster</h2><div class="scroll"><table><tr><th>Nurse</th>${DAYS.map(d=>`<th class="c">${d}</th>`).join("")}<th class="c">Shifts</th><th></th></tr>
-  ${st.map(s=>{const r=S.roster[s.id]||DAYS.map(()=>"");const n=r.filter(Boolean).length;return `<tr><td>${esc(s.name)}</td>${r.map((c,d)=>`<td class="c"><button class="cell s-${c||"O"}" data-act="cell" data-s="${s.id}" data-d="${d}">${c||"–"}</button></td>`).join("")}<td class="c ${n>maxShifts()?"bad":""}">${n}</td><td><button class="x" data-act="rm" data-s="${s.id}" title="Remove">×</button></td></tr>`}).join("")||`<tr><td colspan="10">No staff in this ward.</td></tr>`}</table></div>
-  <form class="form" id="addStaff" style="margin-top:12px"><label>Add nurse<input name="name" placeholder="Full name" required></label><button class="btn">Add to ${esc(w.name)}</button></form></div>`}
+  ${base().map(({c,label,start,end})=>`<tr><td>${label} ${pad(start)}–${pad(end%24)}</td>${DAYS.map((_,d)=>{const h=have(w,d,c),n=need(w,c);return `<td class="c"><span class="pill ${h>=n?"cov-ok":"cov-bad"}">${h}/${n}</span></td>`}).join("")}</tr>`).join("")}</table></div></div>
+  <div class="card" style="margin-top:14px"><h2>Roster · week of ${fmt(weekIso(0))}</h2><div class="scroll"><table><tr><th>Nurse</th>${DAYS.map(d=>`<th class="c">${d}</th>`).join("")}<th class="c">Hours</th><th></th></tr>${rows||`<tr><td colspan="10">No staff.</td></tr>`}</table></div></div>`}
 
+function rules(){
+  const vc={};allViol().forEach(v=>vc[v.r]=(vc[v.r]||0)+1);const d=S.defaults;
+  return `<div class="card"><h2>Default limits for new people</h2><div class="fg">
+  ${[["maxDay","Max hours per day"],["maxWeek","Max hours per week"],["minRest","Min rest between shifts (h)"],["maxGap","Max days off in a row"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
+  <label>Double shifts<span><label class="chk"><input type="checkbox" data-def="noDouble" ${d.noDouble?"checked":""}> Not allowed</label></span></label></div>
+  <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Apply defaults to everyone</button><span class="note" style="margin:0">Overwrites the four limits and the double-shift setting for all ${S.staff.length} people.</span></div></div>
+  <div class="card" style="margin-top:14px"><h2>Rules checked on every roster</h2><table><tr><th>Rule</th><th>Where it comes from</th><th class="c">Violations now</th></tr>
+  ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Person: min rest. Uses start/end times of the codes.",maxDay:"Person: max hours/day vs. hours of the code.",week:"Person: max hours/week.",gap:"Person: max days off in a row (leave days don't count).",double:"Person: no double shifts + code 'covers' more than one shift.",schedule:"Person: allowed shifts and unavailable weekdays."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:14px"><h2>Shift & custom codes</h2><div class="scroll"><table><tr><th>Code</th><th>Label</th><th>Type</th><th>Time / credit</th><th>Hours</th><th>Covers shift</th><th>Rule effect</th><th></th></tr>
+  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Work":"Absence"}</td><td>${k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":k.credit+" h credited"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"none (no ward cover)":"–"}</td>
+  <td class="mini" style="white-space:normal">${k.kind==="absence"?"Blocks auto-fill; no ward cover; "+(LEAVECODE.Holiday===k.c?"set by approved Holiday requests":LEAVECODE["Day off"]===k.c?"set by approved Day-off requests":"set manually"):`Counts ${hrs(k)} h toward day/week limits${k.covers.length>1?"; flagged as double shift":""}`}</td>
+  <td>${k.builtin?`<span class="mini">built-in</span>`:`<button class="x" data-act="delcode" data-c="${esc(k.c)}">×</button>`}</td></tr>`).join("")}</table></div>
+  <form class="form" id="addCode" style="margin-top:12px"><label>Code<input name="c" maxlength="3" required style="width:70px"></label><label>Label<input name="label" required></label>
+  <label>Type<select name="kind"><option value="work">Work</option><option value="absence">Absence</option></select></label>
+  <label>Start (h)<input type="number" name="start" min="0" max="23" value="9" style="width:70px"></label><label>End (h)<input type="number" name="end" min="1" max="36" value="17" style="width:70px"></label>
+  <label>Credit h (absence)<input type="number" name="credit" min="0" value="8" style="width:80px"></label>
+  <label>Covers<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="covers" value="${c}"> ${c}</label>`).join("")}</span></label>
+  <label>Colour<input type="color" name="color" value="#2a9bbd"></label><button class="btn pri">Add code</button></form>
+  <p class="note">Work times use a 24 h clock; end above 24 means the next morning (night shift 23→31). 'Covers' decides which required shift the code fills; covering two shifts counts as a double shift.</p></div>`}
+
+function report(){
+  const R=ui.rep,sec=R.secs,wards=S.wards.filter(w=>!R.ward||w.id===R.ward);
+  const st=S.staff.filter(s=>(!R.ward||s.ward===R.ward)&&(!R.group||s.group===R.group));
+  const ids=new Set(st.map(s=>s.id)),viol=allViol().filter(v=>ids.has(v.s.id));
+  const reqs=S.requests.filter(r=>ids.has(r.staff));
+  const last=S.seasons.reduce((m,s)=>s.to>m?s.to:m,weekIso(6)),firstD=S.seasons.reduce((m,s)=>s.from<m?s.from:m,weekIso(0));
+  const tr=(a)=>`<tr>${a.map(x=>`<td>${x}</td>`).join("")}</tr>`;
+  const bedsT=wards.reduce((t,w)=>t+w.beds,0),occT=wards.reduce((t,w)=>t+w.occ,0);
+  const reqNeed=wards.reduce((t,w)=>t+DAYS.length*base().reduce((x,b)=>x+need(w,b.c),0),0);
+  const reqHave=wards.reduce((t,w)=>t+DAYS.reduce((x,_,d)=>x+base().reduce((y,b)=>y+Math.min(have(w,d,b.c),need(w,b.c)),0),0),0);
+  const hoursT=st.reduce((t,s)=>t+weekHours(s),0),leaveD=st.reduce((t,s)=>t+DAYS.filter((_,d)=>leaveAt(s,d)).length,0);
+  const kp=(l,v)=>`<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`;
+  return `<div class="tools no-print"><label>Ward <select data-rep="ward"><option value="">All wards</option>${S.wards.map(w=>`<option value="${w.id}" ${R.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Group <select data-rep="group"><option value="">All groups</option>${S.groups.map(g=>`<option value="${g.id}" ${R.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+  ${[["kpi","Counters"],["period","Planning period"],["wards","Wards"],["staff","People"],["leave","Requests"],["seasons","Seasons"],["viol","Violations"]].map(([k,l])=>`<label class="chk"><input type="checkbox" data-sec="${k}" ${sec[k]?"checked":""}> ${l}</label>`).join("")}
+  <button class="btn pri" data-act="print">Print</button><button class="btn" data-act="copyrep">Copy as text</button><span class="note" id="repmsg" style="margin:0"></span></div>
+  <div id="reportBody"><h2 style="margin:0 0 4px">Resource planning report</h2><div class="mini" style="margin-bottom:12px">Generated ${new Date().toLocaleDateString()} · ${R.ward?esc(wardName(R.ward)):"All wards"} · ${R.group?esc(groupName(R.group)):"All groups"} · ${S.model}-shift model</div>
+  ${sec.kpi?`<div class="grid kpis" style="margin-bottom:14px">${kp("People",st.length)}${kp("Beds occupied",`${occT}/${bedsT} (${pct(occT,bedsT)}%)`)}${kp("Shifts covered",`${reqHave}/${reqNeed}`)}${kp("Rostered hours",hoursT)}${kp("Leave days (week)",leaveD)}${kp("Open requests",reqs.filter(r=>r.status==="Pending").length)}${kp("Rule violations",viol.length)}</div>`:""}
+  ${sec.period?`<div class="card" style="margin-bottom:14px"><h2>Planning period (start → end)</h2><table>${tr(["Roster week",`${fmt(weekIso(0))} → ${fmt(weekIso(6))}`])}${S.seasons.map(s=>tr(["Season: "+esc(s.name),`${fmt(s.from)} → ${fmt(s.to)} · max ${s.cap}% off`])).join("")}${tr(["Whole planning horizon",`${fmt(firstD)} → ${fmt(last)}`])}</table></div>`:""}
+  ${sec.wards?`<div class="card scroll" style="margin-bottom:14px"><h2>Wards</h2><table><tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Occ. %</th><th class="c">Staff</th><th class="c">Req. shifts/wk</th><th class="c">Covered</th><th class="c">Gaps</th><th class="c">Hours</th></tr>
+  ${wards.map(w=>{const ws=wardStaff(w.id).filter(s=>!R.group||s.group===R.group),rq=DAYS.length*base().reduce((x,b)=>x+need(w,b.c),0),cv=DAYS.reduce((x,_,d)=>x+base().reduce((y,b)=>y+Math.min(have(w,d,b.c),need(w,b.c)),0),0);
+  return `<tr><td>${esc(w.name)}</td><td class="c">${w.beds}</td><td class="c">${w.occ}</td><td class="c">${pct(w.occ,w.beds)}%</td><td class="c">${ws.length}</td><td class="c">${rq}</td><td class="c">${cv}</td><td class="c">${rq-cv}</td><td class="c">${ws.reduce((t,s)=>t+weekHours(s),0)}</td></tr>`}).join("")}</table></div>`:""}
+  ${sec.staff?`<div class="card scroll" style="margin-bottom:14px"><h2>People (${st.length})</h2><table><tr><th>Name</th><th>Ward</th><th>Group</th>${DAYS.map(d=>`<th class="c">${d}</th>`).join("")}<th class="c">Hours</th></tr>
+  ${st.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td>${DAYS.map((_,d)=>`<td class="c">${cellCode(s,d)||"–"}</td>`).join("")}<td class="c">${weekHours(s)}</td></tr>`).join("")}</table></div>`:""}
+  ${sec.leave?`<div class="card scroll" style="margin-bottom:14px"><h2>Requests (${reqs.length}: ${["Approved","Pending","Denied"].map(x=>reqs.filter(r=>r.status===x).length+" "+x.toLowerCase()).join(", ")})</h2><table><tr><th>Person</th><th>Type</th><th>Start</th><th>End</th><th>Status</th><th>Note</th></tr>
+  ${reqs.sort((a,b)=>a.from.localeCompare(b.from)).map(r=>tr([esc(staffName(r.staff)),r.type,fmt(r.from),fmt(r.to),r.status,esc((r.shift?"Shift "+r.shift+" ":"")+r.note)])).join("")}</table></div>`:""}
+  ${sec.seasons?S.seasons.map(se=>{const days=range(se.from,se.to);return `<div class="card scroll" style="margin-bottom:14px"><h2>${esc(se.name)} · ${fmt(se.from)} → ${fmt(se.to)} (${days.length} days, cap ${se.cap}%)</h2><table><tr><th>Ward</th><th class="c">Cap</th><th class="c">Peak approved</th><th class="c">Peak incl. pending</th></tr>
+  ${wards.map(w=>tr([esc(w.name),capOf(w.id,se),Math.max(0,...days.map(i=>onLeave(w.id,i,["Approved"]))),Math.max(0,...days.map(i=>onLeave(w.id,i,["Approved","Pending"])))])).join("")}</table></div>`}).join(""):""}
+  ${sec.viol?`<div class="card scroll"><h2>Rule violations (${viol.length})</h2><table><tr><th>Person</th><th>Rule</th><th>Detail</th></tr>${viol.map(v=>tr([esc(v.s.name),RULES[v.r],esc(v.m)])).join("")||`<tr><td colspan="3">None.</td></tr>`}</table></div>`:""}</div>`}
+function reportText(){const b=document.getElementById("reportBody");return b?b.innerText:""}
+
+/* ---------- import (CSV / Excel) ---------- */
+ui.imp={};
+const COLS={people:"name, email, phone, ward, group, max_hours_day, max_hours_week, min_rest, max_gap, no_double, allowed_shifts, unavailable_days, note",
+  requests:"person (name or email), type (Holiday / Day off / Shift wish / Non-standard), from, to, wish, shift, status, note"};
+function parseCSV(t){
+  t=t.replace(/^﻿/,"");const first=t.split(/\r?\n/)[0]||"";
+  const dl=[";","\t",","].map(d=>[d,first.split(d).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}
+    else if(c==='"')q=true;else if(c===dl){row.push(cur);cur=""}
+    else if(c==="\n"||c==="\r"){if(c==="\r"&&t[i+1]==="\n")i++;row.push(cur);rows.push(row);row=[];cur=""}
+    else cur+=c}
+  if(cur!==""||row.length){row.push(cur);rows.push(row)}
+  const hd=(rows.shift()||[]).map(x=>x.trim());
+  return rows.filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(hd.map((k,i)=>[k,(r[i]||"").trim()])));
+}
+async function readFile(file){
+  if(/\.(csv|txt|tsv)$/i.test(file.name))return parseCSV(await file.text());
+  if(typeof XLSX==="undefined")throw new Error("The Excel reader could not be loaded. Save the sheet as CSV and import that instead.");
+  const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false,dateNF:"yyyy-mm-dd"});
+}
+const normRow=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[String(k).trim().toLowerCase().replace(/[\s\-\/()]+/g,"_").replace(/^_|_$/g,""),String(v==null?"":v).trim()]));
+const pick=(o,...k)=>{for(const x of k)if(o[x])return o[x];return ""};
+const yes=v=>/^(y|yes|true|1|x|ja|j)$/i.test(v);
+function isoDate(v){v=String(v).trim();let m;
+  if(m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  if(m=v.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/))return `${m[3]}-${pad(+m[2])}-${pad(+m[1])}`; // day first
+  if(/^\d{5}$/.test(v)){const d=new Date(Date.UTC(1899,11,30)+ +v*864e5);return d.toISOString().slice(0,10)}
+  return "";}
+function buildPeople(rows){
+  const items=[],errs=[];
+  rows.map(normRow).forEach((o,i)=>{
+    const name=pick(o,"name","full_name","naam");if(!name){errs.push(`Row ${i+2}: no name`);return}
+    const email=pick(o,"email","e_mail","mail"),ex=S.staff.find(s=>(email&&s.email.toLowerCase()===email.toLowerCase())||(!email&&s.name.toLowerCase()===name.toLowerCase()));
+    const num=(v,d)=>v!==""&&!isNaN(+v)?+v:d,nd=pick(o,"no_double","no_double_shifts");
+    const al=pick(o,"allowed_shifts","shifts").toUpperCase().replace(/[^DEN]/g,"");
+    const off=pick(o,"unavailable_days","days_off","unavailable").split(/[,;\/ ]+/).map(x=>DAYS.findIndex(d=>d.toLowerCase()===x.slice(0,3).toLowerCase())).filter(x=>x>=0);
+    items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"phone","telephone","tel"),wardName:pick(o,"ward","department"),groupName:pick(o,"group","team"),
+      maxDay:num(pick(o,"max_hours_day","max_hours_per_day"),ex?ex.maxDay:S.defaults.maxDay),maxWeek:num(pick(o,"max_hours_week","max_hours_per_week"),ex?ex.maxWeek:S.defaults.maxWeek),
+      minRest:num(pick(o,"min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),maxGap:num(pick(o,"max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
+      noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","E","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"note","notes","remarks")||(ex?ex.note:"")}});
+  });
+  return{items,errs};
+}
+function buildRequests(rows){
+  const items=[],errs=[];
+  rows.map(normRow).forEach((o,i)=>{
+    const who=pick(o,"person","name","email","employee");const s=S.staff.find(x=>x.email.toLowerCase()===who.toLowerCase()||x.name.toLowerCase()===who.toLowerCase());
+    if(!s){errs.push(`Row ${i+2}: person "${who}" not found — import people first`);return}
+    const from=isoDate(pick(o,"from","start","start_date")),to=isoDate(pick(o,"to","end","end_date"))||from;
+    if(!from){errs.push(`Row ${i+2}: invalid or missing "from" date`);return}
+    const t=pick(o,"type").toLowerCase(),type=/hol|vak/.test(t)?"Holiday":/non/.test(t)?"Non-standard":/shift|wish/.test(t)?"Shift wish":/day|off/.test(t)?"Day off":"Holiday";
+    const st=pick(o,"status").toLowerCase(),status=/appr/.test(st)?"Approved":/den|rej/.test(st)?"Denied":"Pending";
+    items.push({o:{id:"r"+Date.now()+i,staff:s.id,type,from,to:to<from?from:to,prio:+pick(o,"wish","priority","prio")||1,shift:pick(o,"shift").toUpperCase().slice(0,1),note:pick(o,"note","notes"),status}});
+  });
+  return{items,errs};
+}
+function importCard(kind){
+  const im=ui.imp[kind];
+  return `<div class="card no-print" style="margin-bottom:14px"><h2>Import ${kind==="people"?"people":"requests"} from CSV or Excel</h2>
+  <div class="tools"><input type="file" data-imp="${kind}" accept=".csv,.tsv,.txt,.xlsx,.xls"><button class="btn" data-act="tpl" data-k="${kind}">Copy header row</button><span class="note" style="margin:0" id="tplmsg-${kind}"></span></div>
+  <div class="mini">Columns (first row = headers, any order, missing ones are optional): <b>${COLS[kind]}</b>${kind==="people"?". Existing people are matched on email (or name) and updated; unknown wards and groups are created.":". Dates as YYYY-MM-DD or DD/MM/YYYY."}</div>
+  ${im?(im.err?`<p class="bad">${esc(im.err)}</p>`:`<p><b>${esc(im.name)}</b>: ${im.items.length} row${im.items.length===1?"":"s"} ready${kind==="people"?` (${im.items.filter(x=>x.ex).length} updates, ${im.items.filter(x=>!x.ex).length} new)`:""}${im.errs.length?`, <span class="warn">${im.errs.length} skipped</span>`:""}.</p>
+  ${im.errs.length?`<ul class="alerts">${im.errs.slice(0,8).map(e=>`<li class="a-warn">${esc(e)}</li>`).join("")}${im.errs.length>8?`<li class="a-warn">…and ${im.errs.length-8} more</li>`:""}</ul>`:""}
+  <div class="scroll"><table><tr>${kind==="people"?"<th>Name</th><th>Email</th><th>Ward</th><th>Group</th><th></th>":"<th>Person</th><th>Type</th><th>From</th><th>To</th><th>Status</th>"}</tr>
+  ${im.items.slice(0,6).map(x=>kind==="people"?`<tr><td>${esc(x.o.name)}</td><td>${esc(x.o.email)}</td><td>${esc(x.o.wardName||"(current)")}</td><td>${esc(x.o.groupName||"–")}</td><td>${x.ex?"update":"new"}</td></tr>`:`<tr><td>${esc(staffName(x.o.staff))}</td><td>${x.o.type}</td><td>${x.o.from}</td><td>${x.o.to}</td><td>${x.o.status}</td></tr>`).join("")}</table></div>
+  <div class="tools" style="margin-top:10px"><button class="btn pri" data-act="impapply" data-k="${kind}" ${im.items.length?"":"disabled"}>Import ${im.items.length} rows</button><button class="btn" data-act="impcancel" data-k="${kind}">Cancel</button></div>`):""}</div>`}
+function applyImport(kind){
+  const im=ui.imp[kind];if(!im)return;
+  if(kind==="people"){
+    im.items.forEach(({ex,o})=>{
+      let w=S.wards.find(x=>x.id===o.wardName||x.name.toLowerCase()===o.wardName.toLowerCase());
+      if(!w&&o.wardName){w={id:"w"+Date.now()+Math.floor(Math.random()*999),name:o.wardName,beds:10,occ:0,ratio:5,adm:1,dis:1};S.wards.push(w)}
+      let g=S.groups.find(x=>x.name.toLowerCase()===o.groupName.toLowerCase());
+      if(!g&&o.groupName){g={id:"g"+Date.now()+Math.floor(Math.random()*999),name:o.groupName,together:true};S.groups.push(g)}
+      const {wardName,groupName,...rest}=o,upd={...rest};if(w)upd.ward=w.id;if(g)upd.group=g.id;
+      if(ex)Object.assign(ex,upd);else S.staff.push({id:"s"+Date.now()+Math.floor(Math.random()*9999),ward:(w||S.wards[0]).id,group:g?g.id:"",...upd});
+    });norm();
+  }else S.requests.push(...im.items.map(x=>x.o));
+  delete ui.imp[kind];save();render();
+}
+
+/* theatres (unchanged) */
+const clashes=()=>{const set=new Set();S.cases.forEach(a=>S.cases.forEach(b=>{if(a.id<b.id&&a.or===b.or&&a.day===b.day&&a.start<b.start+b.dur&&b.start<a.start+a.dur){set.add(a.id);set.add(b.id)}}));return set};
+const orUtil=o=>pct(S.cases.filter(c=>c.or===o&&c.day===ui.day).reduce((t,c)=>t+c.dur,0),720);
 function beds(){
   return `<div class="card"><h2>Bed capacity & 7-day projection</h2><div class="scroll"><table>
   <tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Admits/day</th><th class="c">Discharges/day</th>${DAYS.map((d,i)=>`<th class="c">${i?d:"Today"}</th>`).join("")}</tr>
@@ -158,8 +446,7 @@ function beds(){
   <td class="c"><input type="number" min="0" data-f="adm" data-w="${w.id}" value="${w.adm}"></td>
   <td class="c"><input type="number" min="0" data-f="dis" data-w="${w.id}" value="${w.dis}"></td>
   ${DAYS.map((_,d)=>{const p=pct(proj(w,d),w.beds);return `<td class="c"><span class="pill p-${tone(p)}">${p}%</span></td>`}).join("")}</tr>`).join("")}</table></div>
-  <p class="note">Projection = current occupancy + (admissions − discharges) × days, capped at capacity. Edit any value; staffing requirements update automatically.</p></div>`}
-
+  <p class="note">Projection = current occupancy + (admissions − discharges) × days, capped at capacity. Staffing requirements update automatically.</p></div>`}
 function theatres(){
   const cl=clashes();const dayCases=S.cases.filter(c=>c.day===ui.day);
   return `<div class="tools"><label>Day <select id="daySel">${DAYS.map((d,i)=>`<option value="${i}" ${i===ui.day?"selected":""}>${d} ${dateOf(i)}</option>`).join("")}</select></label></div>
@@ -173,48 +460,65 @@ function theatres(){
   <label>Start<input type="time" name="start" value="08:00" min="07:00" max="18:00" required></label>
   <label>Minutes<input type="number" name="dur" value="90" min="15" step="15" required></label><button class="btn pri">Book on ${DAYS[ui.day]}</button></form></div>`}
 
-const TABS=[["overview","Overview",overview],["roster","Staff roster",roster],["beds","Beds & capacity",beds],["theatres","Theatres",theatres]];
+
+const TABS=[["overview","Overview",overview],["people","People",people],["requests","Holidays & requests",requests],["roster","Staff roster",roster],["beds","Beds",beds],["theatres","Theatres",theatres],["rules","Rules & codes",rules],["report","Report",report]];
 function render(){
-  document.getElementById("sub").textContent=`Week of ${dateOf(0)} · demo data, saved in this browser`;
+  document.getElementById("sub").textContent=`Week of ${fmt(weekIso(0))} · demo data, saved in this browser`;
   document.getElementById("modelSel").value=S.model;
   document.getElementById("nav").innerHTML=TABS.map(([k,l])=>`<button class="${k===ui.tab?"on":""}" data-tab="${k}">${l}</button>`).join("");
   document.getElementById("main").innerHTML=TABS.find(t=>t[0]===ui.tab)[2]();
 }
-
-/* ---- actions ---- */
-function autofill(){
-  const w=S.wards.find(x=>x.id===ui.ward),st=wardStaff(w.id);
-  for(let d=0;d<7;d++)SH().forEach(([c])=>{
-    let h=have(w,d,c);const n=need(w,c);
-    const free=st.filter(s=>!(S.roster[s.id]||[])[d]&&(S.roster[s.id]||[]).filter(Boolean).length<maxShifts())
-      .sort((a,b)=>S.roster[a.id].filter(Boolean).length-S.roster[b.id].filter(Boolean).length);
-    while(h<n&&free.length){const s=free.shift();S.roster[s.id][d]=c;h++}});
-}
+const norm=()=>S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]=DAYS.map(()=>"")});
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-tab],[data-act],#reset");if(!t)return;
-  if(t.id==="reset"){S=demo();save();return render()}
+  if(t.id==="reset"){initDemo();ui.editing=null;return render()}
   if(t.dataset.tab){ui.tab=t.dataset.tab;return render()}
   const a=t.dataset.act;
-  if(a==="cell"){const r=S.roster[t.dataset.s]||(S.roster[t.dataset.s]=DAYS.map(()=>""));const d=+t.dataset.d;r[d]=(S.model===2?{"":"D",D:"N",E:"N",N:""}:{"":"D",D:"E",E:"N",N:""})[r[d]]}
-  else if(a==="rm"){S.staff=S.staff.filter(s=>s.id!==t.dataset.s);delete S.roster[t.dataset.s]}
-  else if(a==="autofill")autofill();
+  if(a==="print"){try{window.print()}catch(x){}const m=document.getElementById("repmsg");if(m)m.textContent="If nothing opened, your viewer blocks printing here — use 'Copy as text' or your browser's Print.";return}
+  if(a==="copyrep"){const m=document.getElementById("repmsg");navigator.clipboard.writeText(reportText()).then(()=>m.textContent="Copied.",()=>m.textContent="Copy was blocked — select the report and copy manually.");return}
+  if(a==="tpl"){const m=document.getElementById("tplmsg-"+t.dataset.k),hd=COLS[t.dataset.k].replace(/ \([^)]*\)/g,"").split(", ").join(",");navigator.clipboard.writeText(hd).then(()=>m.textContent="Copied — paste into row 1 of a sheet.",()=>m.textContent=hd);return}
+  if(a==="impcancel"){delete ui.imp[t.dataset.k];return render()}
+  if(a==="impapply")return applyImport(t.dataset.k);
+  if(a==="autofill")autofill(ui.ward);
   else if(a==="clearward")wardStaff(ui.ward).forEach(s=>S.roster[s.id]=DAYS.map(()=>""));
+  else if(a==="newperson")ui.editing="new";
+  else if(a==="edit")ui.editing=t.dataset.s;
+  else if(a==="cancel")ui.editing=null;
+  else if(a==="delperson"){S.staff=S.staff.filter(s=>s.id!==t.dataset.s);delete S.roster[t.dataset.s];S.requests=S.requests.filter(r=>r.staff!==t.dataset.s);ui.editing=null}
+  else if(a==="delgroup"){S.groups=S.groups.filter(g=>g.id!==t.dataset.id);S.staff.forEach(s=>{if(s.group===t.dataset.id)s.group=""})}
+  else if(a==="req"){const r=S.requests.find(x=>x.id===t.dataset.r);if(t.dataset.v==="del")S.requests=S.requests.filter(x=>x!==r);else r.status=t.dataset.v}
+  else if(a==="delseason"){S.seasons=S.seasons.filter(x=>x.id!==t.dataset.id);ui.season=S.seasons[0].id}
+  else if(a==="delcode")S.custom=S.custom.filter(c=>c.c!==t.dataset.c);
+  else if(a==="applydef")S.staff.forEach(s=>Object.assign(s,S.defaults));
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
+  else return;
   save();render();
 });
 document.addEventListener("change",e=>{
-  const t=e.target;
+  const t=e.target,d=t.dataset;
+  if(d.imp){const f=t.files[0];if(!f)return;const k=d.imp;
+    readFile(f).then(rows=>{ui.imp[k]=Object.assign({name:f.name},k==="people"?buildPeople(rows):buildRequests(rows));render()}).catch(x=>{ui.imp[k]={name:f.name,err:"Could not read file: "+x.message,items:[],errs:[]};render()});return}
   if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>r.forEach((c,i)=>{if(c==="E")r[i]="D"}));save();return render()}
-  if(t.id==="wardSel"){ui.ward=t.value;return render()}
-  if(t.id==="daySel"){ui.day=+t.value;return render()}
-  if(t.dataset.f){const w=S.wards.find(x=>x.id===t.dataset.w);let v=Math.max(0,+t.value||0);w[t.dataset.f]=v;
-    if(w.occ>w.beds)w.occ=w.beds;save();render()}
+  const ui2={wardSel:"ward",groupSel:"group",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
+  if(ui2){ui[ui2]=ui2==="day"?+t.value:t.value;return render()}
+  if(d.act==="cellsel"){S.roster[d.s][+d.d]=t.value;save();return render()}
+  if(d.rep){ui.rep[d.rep]=t.value;return render()}
+  if(d.sec){ui.rep.secs[d.sec]=t.checked?1:0;return render()}
+  if(d.def){S.defaults[d.def]=t.type==="checkbox"?t.checked:Math.max(0,+t.value||0);return save()}
+  if(d.g){const g=S.groups.find(x=>x.id===d.id);if(d.g==="name")g.name=t.value.trim()||g.name;else g.together=t.checked;save();return render()}
+  if(d.f){const w=S.wards.find(x=>x.id===d.w);w[d.f]=Math.max(0,+t.value||0);if(w.occ>w.beds)w.occ=w.beds;save();render()}
 });
 document.addEventListener("submit",e=>{
-  e.preventDefault();const f=new FormData(e.target);
-  if(e.target.id==="addStaff"){const id="s"+Date.now();S.staff.push({id,name:f.get("name").trim(),ward:ui.ward});S.roster[id]=DAYS.map(()=>"")}
-  if(e.target.id==="addCase"){const [h,m]=f.get("start").split(":").map(Number);
-    S.cases.push({id:"c"+Date.now(),or:+f.get("or"),day:ui.day,start:Math.max(420,Math.min(1080,h*60+m)),dur:Math.min(+f.get("dur"),1140-(h*60+m)>0?+f.get("dur"):60),label:f.get("label").trim(),surgeon:f.get("surgeon").trim()})}
+  e.preventDefault();const f=new FormData(e.target),id=e.target.id,num=k=>Math.max(0,+f.get(k)||0);
+  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
+    if(ui.editing==="new")S.staff.push({id:"s"+Date.now(),...o});else Object.assign(S.staff.find(s=>s.id===ui.editing),o);ui.editing=null;norm()}
+  if(id==="addGroup")S.groups.push({id:"g"+Date.now(),name:f.get("name").trim(),together:true});
+  if(id==="addReq"){const from=f.get("from"),to=f.get("to")<from?from:f.get("to");S.requests.push({id:"r"+Date.now(),staff:f.get("staff"),type:f.get("type"),from,to,prio:num("prio")||1,shift:f.get("shift"),note:f.get("note").trim(),status:"Pending"})}
+  if(id==="addSeason"){const from=f.get("from");S.seasons.push({id:"z"+Date.now(),name:f.get("name").trim(),from,to:f.get("to")<from?from:f.get("to"),cap:num("cap")||25});ui.season=S.seasons[S.seasons.length-1].id}
+  if(id==="addCode"){const c=f.get("c").trim().toUpperCase();if(!c||codeDefs().some(k=>k.c===c)){return}
+    const kind=f.get("kind");S.custom.push(kind==="work"?{c,label:f.get("label"),kind,start:num("start"),end:Math.max(num("end"),num("start")+1),covers:f.getAll("covers"),color:f.get("color")}:{c,label:f.get("label"),kind,credit:num("credit"),color:f.get("color")})}
+  if(id==="addCase"){const [h,m]=f.get("start").split(":").map(Number),st=Math.max(420,Math.min(1080,h*60+m));
+    S.cases.push({id:"c"+Date.now(),or:+f.get("or"),day:ui.day,start:st,dur:Math.min(+f.get("dur"),1140-st),label:f.get("label").trim(),surgeon:f.get("surgeon").trim()})}
   save();render();
 });
 render();
