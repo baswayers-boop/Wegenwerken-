@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hospital Resource Planner</title>
+<meta name="claude:search" content="An interactive hospital resource planning tool with demo data. Plan nurse rosters per ward with live coverage checks, track bed occupancy with a 7-day projection, and schedule operating theatre cases with conflict detection. Looks like a clean clinical operations dashboard with tabs; also known as a capacity and staffing planner.">
+<style>
+:root{--bg:#f5f7fa;--card:#fff;--ink:#16202c;--mute:#5b6878;--line:#e1e6ed;--accent:#0b6e8a;--accent-s:#e1f1f6;--ok:#1f8a57;--ok-s:#e0f3ea;--warn:#b86e00;--warn-s:#fdf0d8;--bad:#c4302b;--bad-s:#fbe3e1}
+@media(prefers-color-scheme:dark){:root{--bg:#10161d;--card:#18212b;--ink:#e6ecf2;--mute:#97a4b3;--line:#2a3541;--accent:#4fb8d6;--accent-s:#173642;--ok:#4fc58a;--ok-s:#173a2b;--warn:#e9a64a;--warn-s:#3d2f14;--bad:#f0706b;--bad-s:#401f1e}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 24px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}h1 small{display:block;font-weight:400;color:var(--mute);font-size:12px}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 14px;border-radius:8px;cursor:pointer}
+nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn:hover,nav button:hover{border-color:var(--accent)}.btn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+main{max-width:1180px;margin:0 auto;padding:20px 24px 60px}
+.grid{display:grid;gap:14px}.kpis{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.card h2{font-size:14px;margin:0 0 10px}
+.kpi .v{font-size:28px;font-weight:650}.kpi .l{color:var(--mute);font-size:12px}.kpi .s{font-size:12px;margin-top:2px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.two{grid-template-columns:repeat(auto-fit,minmax(340px,1fr));margin-top:14px}
+table{border-collapse:collapse;width:100%}th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--mute);font-weight:600}td.c,th.c{text-align:center}
+.scroll{overflow-x:auto}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}
+.p-ok{background:var(--ok-s);color:var(--ok)}.p-warn{background:var(--warn-s);color:var(--warn)}.p-bad{background:var(--bad-s);color:var(--bad)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;min-width:80px}.bar i{display:block;height:100%}
+.alerts{list-style:none;margin:0;padding:0}.alerts li{padding:8px 10px;border-radius:8px;margin-bottom:6px;font-size:13px}
+.a-bad{background:var(--bad-s)}.a-warn{background:var(--warn-s)}.a-ok{background:var(--ok-s)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+select,input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+input[type=number]{width:64px}
+.cell{width:46px;border:1px solid var(--line);border-radius:6px;padding:4px 0;cursor:pointer;background:transparent;color:var(--ink);font:inherit;font-weight:600}
+.s-D{background:#e1f1f6;color:#0b6e8a;border-color:transparent}.s-E{background:#fdf0d8;color:#b86e00;border-color:transparent}.s-N{background:#e6e3f7;color:#4b3fa8;border-color:transparent}.s-O{color:var(--mute)}
+@media(prefers-color-scheme:dark){.s-D{background:#173642;color:#4fb8d6}.s-E{background:#3d2f14;color:#e9a64a}.s-N{background:#2a2750;color:#a79cff}}
+.cov-ok{background:var(--ok-s);color:var(--ok)}.cov-bad{background:var(--bad-s);color:var(--bad);font-weight:700}
+.x{border:0;background:none;color:var(--mute);cursor:pointer;font-size:16px}.x:hover{color:var(--bad)}
+.tl{position:relative;margin-left:90px;height:28px;border-bottom:1px solid var(--line)}
+.tl span{position:absolute;font-size:11px;color:var(--mute);transform:translateX(-50%)}
+.or{display:flex;align-items:center;height:46px;border-bottom:1px solid var(--line)}
+.or .n{width:90px;font-weight:600;font-size:13px;flex:none}
+.or .lane{position:relative;flex:1;height:34px;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/12 - 1px),var(--line) calc(100%/12 - 1px),var(--line) calc(100%/12))}
+.blk{position:absolute;top:2px;height:30px;border-radius:6px;background:var(--accent);color:#fff;font-size:11px;padding:2px 6px;overflow:hidden;white-space:nowrap;cursor:pointer}
+.blk.clash{background:var(--bad);outline:2px solid var(--bad)}
+.note{color:var(--mute);font-size:12px;margin-top:8px}
+.form{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.form label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hospital Resource Planner<small id="sub"></small></h1>
+  <nav id="nav"></nav>
+  <label style="font-size:12px;color:var(--mute)">Shift model <select id="modelSel"><option value="3">3 shifts / day (8 h)</option><option value="2">2 shifts / day (12 h)</option></select></label>
+  <button class="btn" id="reset" title="Restore demo data">Reset demo data</button>
+</header>
+<main id="main"></main>
+<script>
+"use strict";
+const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const SHIFTS3=[["D","Day 07–15"],["E","Evening 15–23"],["N","Night 23–07"]];
+const SHIFTS2=[["D","Day 07–19"],["N","Night 19–07"]];
+const KEY="hospital-planner-v2";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const monday=(()=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d})();
+const dateOf=i=>{const d=new Date(monday);d.setDate(d.getDate()+i);return d.toLocaleDateString(undefined,{day:"numeric",month:"short"})};
+let rnd=7;const rand=()=>(rnd=(rnd*1664525+1013904223)%4294967296)/4294967296;
+
+function demo(){
+  rnd=7;
+  const wards=[
+    {id:"icu",name:"Intensive Care",beds:6,occ:5,ratio:2,adm:1,dis:1},
+    {id:"ed",name:"Emergency Obs.",beds:8,occ:6,ratio:4,adm:4,dis:4},
+    {id:"surg",name:"Surgery",beds:14,occ:11,ratio:5,adm:3,dis:2},
+    {id:"med",name:"General Medicine",beds:16,occ:12,ratio:6,adm:4,dis:3},
+    {id:"ped",name:"Paediatrics",beds:8,occ:5,ratio:5,adm:2,dis:2},
+    {id:"mat",name:"Maternity",beds:8,occ:6,ratio:4,adm:2,dis:2}];
+  const first=["Anna","Ben","Carla","David","Elif","Farah","Giulia","Hugo","Ines","Jonas","Kim","Lena","Marco","Nadia","Omar","Petra","Quinn","Rosa","Sven","Tara","Uma","Victor","Wen","Yara","Zoe"];
+  const last=["Berg","Chen","Dubois","Evans","Fischer","Garcia","Haddad","Ivanov","Jansen","Kaya","Lopez","Meyer","Novak","Okafor","Patel","Rossi","Silva","Tanaka","Visser","Weber"];
+  const staff=[],roster={};let n=0;
+  const counts={icu:11,ed:7,surg:11,med:10,ped:4,mat:7}; // 50 nurses in total
+  wards.forEach(w=>{for(let i=0;i<counts[w.id];i++){
+    const id="s"+(n++);staff.push({id,name:first[n%first.length]+" "+last[(n*7)%last.length],ward:w.id});
+    roster[id]=DAYS.map(()=>{const r=rand();return r<.2?"":r<.6?"D":r<.8?"E":"N"});
+  }});
+  const cases=[
+    {id:"c1",or:0,day:0,start:480,dur:150,label:"Hip replacement",surgeon:"Dr. Visser"},
+    {id:"c2",or:0,day:0,start:660,dur:120,label:"Knee arthroscopy",surgeon:"Dr. Visser"},
+    {id:"c3",or:1,day:0,start:450,dur:180,label:"Bowel resection",surgeon:"Dr. Patel"},
+    {id:"c4",or:1,day:0,start:600,dur:90,label:"Hernia repair",surgeon:"Dr. Okafor"},
+    {id:"c5",or:2,day:0,start:540,dur:240,label:"CABG",surgeon:"Dr. Chen"},
+    {id:"c6",or:3,day:0,start:480,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
+    {id:"c7",or:3,day:0,start:570,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
+    {id:"c8",or:0,day:1,start:480,dur:200,label:"Spinal fusion",surgeon:"Dr. Meyer"},
+    {id:"c9",or:2,day:1,start:480,dur:120,label:"Appendectomy",surgeon:"Dr. Novak"}];
+  return{model:3,wards,staff,roster,cases,ors:["OR 1","OR 2","OR 3 (Cardiac)","OR 4 (Day surgery)"]};
+}
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.wards||!S.model)S=demo();
+const SH=()=>S.model===2?SHIFTS2:SHIFTS3;
+const maxShifts=()=>S.model===2?4:5;
+const ui={tab:"overview",ward:"icu",day:0};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+/* ---- calculations ---- */
+const need=(w,sh)=>Math.max(1,Math.ceil(w.occ/(sh==="N"?w.ratio*1.5:w.ratio)));
+const nurses=()=>S.staff.length;
+const wardStaff=id=>S.staff.filter(s=>s.ward===id);
+const have=(w,d,sh)=>wardStaff(w.id).filter(s=>(S.roster[s.id]||[])[d]===sh).length;
+function gaps(w){const g=[];for(let d=0;d<7;d++)SH().forEach(([c])=>{const h=have(w,d,c),n=need(w,c);if(h<n)g.push({d,c,h,n})});return g}
+const proj=(w,d)=>Math.max(0,Math.min(w.beds,w.occ+d*(w.adm-w.dis)));
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+const tone=p=>p>=95?"bad":p>=85?"warn":"ok";
+const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+function clashes(){const set=new Set();S.cases.forEach(a=>S.cases.forEach(b=>{if(a.id<b.id&&a.or===b.or&&a.day===b.day&&a.start<b.start+b.dur&&b.start<a.start+a.dur){set.add(a.id);set.add(b.id)}}));return set}
+const orUtil=(o)=>{const m=S.cases.filter(c=>c.or===o&&c.day===ui.day).reduce((t,c)=>t+c.dur,0);return pct(m,720)};
+
+/* ---- views ---- */
+function overview(){
+  const beds=S.wards.reduce((t,w)=>t+w.beds,0),occ=S.wards.reduce((t,w)=>t+w.occ,0);
+  const allGaps=S.wards.map(w=>({w,g:gaps(w)})),totalGaps=allGaps.reduce((t,x)=>t+x.g.length,0);
+  const cl=clashes();const util=Math.round(S.ors.reduce((t,_,i)=>t+orUtil(i),0)/S.ors.length);
+  const al=[];
+  S.wards.forEach(w=>{const p=pct(w.occ,w.beds);if(p>=95)al.push(["bad",`${w.name} is at ${p}% occupancy (${w.beds-w.occ} beds free).`]);
+    const full=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(full>0&&p<95)al.push(["warn",`${w.name} is projected to be full by ${DAYS[full]} ${dateOf(full)}.`])});
+  allGaps.forEach(({w,g})=>{if(g.length)al.push([g.length>5?"bad":"warn",`${w.name}: ${g.length} understaffed shift${g.length>1?"s":""} this week (first: ${DAYS[g[0].d]} ${g[0].c}, ${g[0].h}/${g[0].n} nurses).`])});
+  if(cl.size)al.push(["bad",`${cl.size} theatre cases overlap in the same room — see Theatres.`]);
+  if(!al.length)al.push(["ok","No capacity, staffing or scheduling issues detected."]);
+  return `<div class="grid kpis">
+   <div class="card kpi"><div class="l">Bed occupancy</div><div class="v ${tone(pct(occ,beds))}">${pct(occ,beds)}%</div><div class="s">${occ} of ${beds} beds · ${beds-occ} free</div></div>
+   <div class="card kpi"><div class="l">Understaffed shifts (week)</div><div class="v ${totalGaps?totalGaps>10?"bad":"warn":"ok"}">${totalGaps}</div><div class="s">across ${S.wards.length} wards · ${S.staff.length} nurses</div></div>
+   <div class="card kpi"><div class="l">Theatre utilisation (${DAYS[ui.day]})</div><div class="v">${util}%</div><div class="s">${S.cases.filter(c=>c.day===ui.day).length} cases booked</div></div>
+   <div class="card kpi"><div class="l">Scheduling conflicts</div><div class="v ${cl.size?"bad":"ok"}">${cl.size}</div><div class="s">overlapping theatre cases</div></div></div>
+  <div class="grid two"><div class="card"><h2>Alerts</h2><ul class="alerts">${al.map(([t,m])=>`<li class="a-${t}">${esc(m)}</li>`).join("")}</ul></div>
+  <div class="card"><h2>Ward status</h2><div class="scroll"><table><tr><th>Ward</th><th>Occupancy</th><th></th><th class="c">Gaps</th></tr>
+  ${allGaps.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td></tr>`}).join("")}</table></div></div></div>`}
+
+function roster(){
+  const w=S.wards.find(x=>x.id===ui.ward),st=wardStaff(w.id);
+  return `<div class="tools"><label>Ward <select id="wardSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===ui.ward?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <button class="btn pri" data-act="autofill">Auto-fill gaps</button><button class="btn" data-act="clearward">Clear ward week</button>
+  <span class="note" style="margin:0">Click a cell to cycle ${S.model===2?"Day → Night → Off":"Day → Evening → Night → Off"}. Auto-fill respects max ${maxShifts()} shifts per person.</span></div>
+  <div class="card"><h2>Required nurses (from ${w.occ} patients, 1:${w.ratio} days/evenings, 1:${w.ratio*1.5} nights)</h2><div class="scroll"><table>
+  <tr><th>Shift</th>${DAYS.map((d,i)=>`<th class="c">${d}<br><span style="font-weight:400">${dateOf(i)}</span></th>`).join("")}</tr>
+  ${SH().map(([c,l])=>`<tr><td>${l}</td>${DAYS.map((_,d)=>{const h=have(w,d,c),n=need(w,c);return `<td class="c"><span class="pill ${h>=n?"cov-ok":"cov-bad"}">${h}/${n}</span></td>`}).join("")}</tr>`).join("")}</table></div></div>
+  <div class="card" style="margin-top:14px"><h2>Roster</h2><div class="scroll"><table><tr><th>Nurse</th>${DAYS.map(d=>`<th class="c">${d}</th>`).join("")}<th class="c">Shifts</th><th></th></tr>
+  ${st.map(s=>{const r=S.roster[s.id]||DAYS.map(()=>"");const n=r.filter(Boolean).length;return `<tr><td>${esc(s.name)}</td>${r.map((c,d)=>`<td class="c"><button class="cell s-${c||"O"}" data-act="cell" data-s="${s.id}" data-d="${d}">${c||"–"}</button></td>`).join("")}<td class="c ${n>maxShifts()?"bad":""}">${n}</td><td><button class="x" data-act="rm" data-s="${s.id}" title="Remove">×</button></td></tr>`}).join("")||`<tr><td colspan="10">No staff in this ward.</td></tr>`}</table></div>
+  <form class="form" id="addStaff" style="margin-top:12px"><label>Add nurse<input name="name" placeholder="Full name" required></label><button class="btn">Add to ${esc(w.name)}</button></form></div>`}
+
+function beds(){
+  return `<div class="card"><h2>Bed capacity & 7-day projection</h2><div class="scroll"><table>
+  <tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Admits/day</th><th class="c">Discharges/day</th>${DAYS.map((d,i)=>`<th class="c">${i?d:"Today"}</th>`).join("")}</tr>
+  ${S.wards.map(w=>`<tr><td>${esc(w.name)}</td><td class="c"><input type="number" min="1" data-f="beds" data-w="${w.id}" value="${w.beds}"></td>
+  <td class="c"><input type="number" min="0" max="${w.beds}" data-f="occ" data-w="${w.id}" value="${w.occ}"></td>
+  <td class="c"><input type="number" min="0" data-f="adm" data-w="${w.id}" value="${w.adm}"></td>
+  <td class="c"><input type="number" min="0" data-f="dis" data-w="${w.id}" value="${w.dis}"></td>
+  ${DAYS.map((_,d)=>{const p=pct(proj(w,d),w.beds);return `<td class="c"><span class="pill p-${tone(p)}">${p}%</span></td>`}).join("")}</tr>`).join("")}</table></div>
+  <p class="note">Projection = current occupancy + (admissions − discharges) × days, capped at capacity. Edit any value; staffing requirements update automatically.</p></div>`}
+
+function theatres(){
+  const cl=clashes();const dayCases=S.cases.filter(c=>c.day===ui.day);
+  return `<div class="tools"><label>Day <select id="daySel">${DAYS.map((d,i)=>`<option value="${i}" ${i===ui.day?"selected":""}>${d} ${dateOf(i)}</option>`).join("")}</select></label></div>
+  <div class="card"><h2>Operating theatres · 07:00–19:00</h2>
+  <div class="tl">${[...Array(13).keys()].map(i=>`<span style="left:${i/12*100}%">${String(7+i).padStart(2,"0")}</span>`).join("")}</div>
+  ${S.ors.map((o,i)=>`<div class="or"><div class="n">${esc(o)}<br><span class="note" style="margin:0">${orUtil(i)}% booked</span></div><div class="lane">${dayCases.filter(c=>c.or===i).map(c=>`<div class="blk ${cl.has(c.id)?"clash":""}" data-act="delcase" data-c="${c.id}" title="${esc(c.label)} · ${esc(c.surgeon)} · ${hm(c.start)}–${hm(c.start+c.dur)} (click to remove)" style="left:${(c.start-420)/720*100}%;width:${c.dur/720*100}%">${esc(c.label)}</div>`).join("")}</div></div>`).join("")}
+  <p class="note">Red blocks overlap another case in the same room. Click a block to remove it.</p></div>
+  <div class="card" style="margin-top:14px"><h2>Book a case</h2><form class="form" id="addCase">
+  <label>Procedure<input name="label" required placeholder="e.g. Cholecystectomy"></label><label>Surgeon<input name="surgeon" required placeholder="Dr. …"></label>
+  <label>Room<select name="or">${S.ors.map((o,i)=>`<option value="${i}">${esc(o)}</option>`).join("")}</select></label>
+  <label>Start<input type="time" name="start" value="08:00" min="07:00" max="18:00" required></label>
+  <label>Minutes<input type="number" name="dur" value="90" min="15" step="15" required></label><button class="btn pri">Book on ${DAYS[ui.day]}</button></form></div>`}
+
+const TABS=[["overview","Overview",overview],["roster","Staff roster",roster],["beds","Beds & capacity",beds],["theatres","Theatres",theatres]];
+function render(){
+  document.getElementById("sub").textContent=`Week of ${dateOf(0)} · demo data, saved in this browser`;
+  document.getElementById("modelSel").value=S.model;
+  document.getElementById("nav").innerHTML=TABS.map(([k,l])=>`<button class="${k===ui.tab?"on":""}" data-tab="${k}">${l}</button>`).join("");
+  document.getElementById("main").innerHTML=TABS.find(t=>t[0]===ui.tab)[2]();
+}
+
+/* ---- actions ---- */
+function autofill(){
+  const w=S.wards.find(x=>x.id===ui.ward),st=wardStaff(w.id);
+  for(let d=0;d<7;d++)SH().forEach(([c])=>{
+    let h=have(w,d,c);const n=need(w,c);
+    const free=st.filter(s=>!(S.roster[s.id]||[])[d]&&(S.roster[s.id]||[]).filter(Boolean).length<maxShifts())
+      .sort((a,b)=>S.roster[a.id].filter(Boolean).length-S.roster[b.id].filter(Boolean).length);
+    while(h<n&&free.length){const s=free.shift();S.roster[s.id][d]=c;h++}});
+}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("[data-tab],[data-act],#reset");if(!t)return;
+  if(t.id==="reset"){S=demo();save();return render()}
+  if(t.dataset.tab){ui.tab=t.dataset.tab;return render()}
+  const a=t.dataset.act;
+  if(a==="cell"){const r=S.roster[t.dataset.s]||(S.roster[t.dataset.s]=DAYS.map(()=>""));const d=+t.dataset.d;r[d]=(S.model===2?{"":"D",D:"N",E:"N",N:""}:{"":"D",D:"E",E:"N",N:""})[r[d]]}
+  else if(a==="rm"){S.staff=S.staff.filter(s=>s.id!==t.dataset.s);delete S.roster[t.dataset.s]}
+  else if(a==="autofill")autofill();
+  else if(a==="clearward")wardStaff(ui.ward).forEach(s=>S.roster[s.id]=DAYS.map(()=>""));
+  else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
+  save();render();
+});
+document.addEventListener("change",e=>{
+  const t=e.target;
+  if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>r.forEach((c,i)=>{if(c==="E")r[i]="D"}));save();return render()}
+  if(t.id==="wardSel"){ui.ward=t.value;return render()}
+  if(t.id==="daySel"){ui.day=+t.value;return render()}
+  if(t.dataset.f){const w=S.wards.find(x=>x.id===t.dataset.w);let v=Math.max(0,+t.value||0);w[t.dataset.f]=v;
+    if(w.occ>w.beds)w.occ=w.beds;save();render()}
+});
+document.addEventListener("submit",e=>{
+  e.preventDefault();const f=new FormData(e.target);
+  if(e.target.id==="addStaff"){const id="s"+Date.now();S.staff.push({id,name:f.get("name").trim(),ward:ui.ward});S.roster[id]=DAYS.map(()=>"")}
+  if(e.target.id==="addCase"){const [h,m]=f.get("start").split(":").map(Number);
+    S.cases.push({id:"c"+Date.now(),or:+f.get("or"),day:ui.day,start:Math.max(420,Math.min(1080,h*60+m)),dur:Math.min(+f.get("dur"),1140-(h*60+m)>0?+f.get("dur"):60),label:f.get("label").trim(),surgeon:f.get("surgeon").trim()})}
+  save();render();
+});
+render();
+</script>
+</body>
+</html>
