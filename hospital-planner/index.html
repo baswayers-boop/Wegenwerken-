@@ -146,7 +146,7 @@ function demo(){
     R(18,"Holiday","2026-12-24","2027-01-02"),R(19,"Holiday","2026-12-27","2027-01-04",{prio:3})];
   const custom=[
     {c:"H",label:"Vakantie",kind:"absence",credit:8,color:"#2f9e6b"},
-    {c:"R",label:"Vrije dag (aangevraagd)",kind:"absence",credit:8,color:"#7a8696"},
+    {c:"R",label:"Verlof (verzoek)",kind:"absence",credit:8,color:"#7a8696"},
     {c:"S",label:"Ziekteverlof",kind:"absence",credit:8,color:"#d9534f"},
     {c:"T",label:"Opleiding",kind:"work",start:9,end:17,covers:[],color:"#a05bd0"},
     {c:"LD",label:"Lange dag",kind:"work",start:7,end:19,covers:["D","A"],color:"#d4568b"},
@@ -178,7 +178,9 @@ const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}cat
 
 /* ---------- codes & rules ---------- */
 const BASE3=[{c:"D",label:"Dag",start:7,end:15,color:"#2a9bbd"},{c:"A",label:"Avond",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Nacht",start:23,end:31,color:"#7a6cf0"}];
-const BASE2=[{c:"D",label:"Dag",start:7,end:19,color:"#2a9bbd"},{c:"N",label:"Nacht",start:19,end:31,color:"#7a6cf0"}];
+const BASE2=[{c:"D",label:"Vroeg",start:7,end:19,color:"#2a9bbd"},{c:"N",label:"Laat",start:19,end:31,color:"#7a6cf0"}];
+// Letters in de taal: R = V (verlof/vrij), S = Z (ziek); bij 2 diensten: Vr = vroeg, L = laat (V blijft verlof)
+const AB=c=>({R:"V",S:"Z"})[c]||(S.model===2?({D:"Vr",N:"L"})[c]:null)||c;
 const fmtH=h=>{h=((h%24)+24)%24;let m=Math.round(h*60),hh=Math.floor(m/60)%24;return pad(hh)+":"+pad(m%60)},hhmm=h=>fmtH(h).replace(":","");
 const toH=v=>{const m=String(v||"").match(/^(\d{1,2}):(\d\d)/);return m?+m[1]+ +m[2]/60:null};
 const base=()=>(S.model===2?BASE2:BASE3).map(b=>{const o=((S.times||{})[S.model]||{})[b.c];return {...b,start:o?o[0]:b.start,end:o?o[1]:b.end,kind:"work",covers:[b.c],builtin:true}});
@@ -348,7 +350,7 @@ function personForm(){
   <label>Groep<select name="group"><option value="">— geen —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
   ${n("rate","Uurtarief (€)",1)}${n("maxDay","Max. uren per dag",1)}${n("maxWeek","Max. uren per week",1)}${n("minRest","Min. rust tussen diensten (u)")}${n("minShiftGap","Min. vrije diensten tussen twee diensten")}${n("maxGap","Max. vrije dagen achter elkaar")}
   <label class="wide">Regels<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> Geen dubbele diensten</label></span></label>
-  <label class="wide">Toegestane diensten (afwijkend rooster)<span>${["D","A","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Dag",A:"Avond",N:"Nacht"}[c]}</label>`).join("")}</span></label>
+  <label class="wide">Toegestane diensten (afwijkend rooster)<span>${["D","A","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${(S.model===2?{D:"Vroeg",A:"Avond",N:"Laat"}:{D:"Dag",A:"Avond",N:"Nacht"})[c]}</label>`).join("")}</span></label>
   <label class="wide">Niet beschikbare weekdagen<span>${DAYS.map((d,i)=>`<label class="chk"><input type="checkbox" name="off" value="${i}" ${s.offDays.includes(i)?"checked":""}> ${d}</label>`).join("")}</span></label>
   <label class="wide">Notitie<textarea name="note">${esc(s.note)}</textarea></label></div>
   <div class="tools" style="margin:12px 0 0"><button class="btn pri">Opslaan</button><button type="button" class="btn" data-act="cancel">Annuleren</button>${s.id?`<button type="button" class="btn" data-act="delperson" data-s="${s.id}" style="color:var(--bad)">Persoon verwijderen</button>`:""}</div></form>`}
@@ -378,11 +380,11 @@ function requests(){
 
 function seasonView(se){
   const days=range(se.from,se.to);
-  return `<div class="scroll"><table><tr><th>Afdeling</th><th class="c">Personeel</th><th class="c">Limiet</th><th class="c">Piek goedgekeurd</th><th class="c">Piek incl. aangevraagd</th><th></th>${days.map(i=>`<th class="hm" title="${fmt(i)}">${+i.slice(8)}</th>`).join("")}</tr>
+  return `<div class="scroll"><table><tr><th>Afdeling</th><th class="c">Personeel</th><th class="c">Limiet</th><th class="c">Piek goedgekeurd</th><th class="c">Piek incl. verzoeken</th><th></th>${days.map(i=>`<th class="hm" title="${fmt(i)}">${+i.slice(8)}</th>`).join("")}</tr>
   ${S.wards.map(w=>{const cap=capOf(w.id,se);const a=days.map(i=>onLeave(w.id,i,["Approved"])),b=days.map(i=>onLeave(w.id,i,["Approved","Pending"]));
   const pa=Math.max(0,...a),pb=Math.max(0,...b),t=pb>cap?"bad":pb===cap?"warn":"ok";
   return `<tr><td>${esc(w.name)}</td><td class="c">${wardStaff(w.id).length}</td><td class="c">${cap}</td><td class="c">${pa}</td><td class="c">${pb}</td><td><span class="pill p-${t}">${t==="bad"?"boven limiet":t==="warn"?"op limiet":"ok"}</span></td>
-  ${b.map((n,k)=>`<td class="hm ${n>cap?"h-bad":n===cap&&n?"h-warn":n?"h-ok":""}" title="${fmt(days[k])}: ${a[k]} goedgekeurd, ${n-a[k]} aangevraagd">${n||""}</td>`).join("")}</tr>`}).join("")}</table></div>`}
+  ${b.map((n,k)=>`<td class="hm ${n>cap?"h-bad":n===cap&&n?"h-warn":n?"h-ok":""}" title="${fmt(days[k])}: ${a[k]} goedgekeurd, ${n-a[k]} verzoek(en)">${n||""}</td>`).join("")}</tr>`}).join("")}</table></div>`}
 
 function roster(){
   const w=S.wards.find(x=>x.id===ui.ward),dates=viewDates(),V=ui.view;
@@ -398,7 +400,7 @@ function roster(){
     return `<tr><td class="nm" title="${esc(vs.map(v=>v.m).join("\n"))}"><span data-act="lockrow" data-s="${s.id}" style="cursor:pointer" title="Persoon vergrendelen / ontgrendelen">${lockedRow?"🔒":"🔓"}</span> ${esc(s.name)} <span class="mini">${ROLEAB[s.role]}${s.grade} · ${hoursIn(s,dates)}u${otIn(s,dates)?` · OW ${fmtMin(otIn(s,dates))}`:""}${SC?` · ${eur(costOf(s,dates).total)}`:""}</span>${vs.length?` <span class="pill p-warn" style="padding:0 6px">⚠${vs.length}</span>`:""}</td>
     ${dates.map(i=>{const lv=leaveAt(s,i),c=lv||(S.roster[s.id]||{})[i]||"",k=code(c),lk=!lv&&isLocked(s,i),bad=!lv&&vs.some(x=>x.i===i);
       const ot=otOf(s,i),pr=PS[s.id+"|"+i],tip=(pr?"Voorstel: "+pr+" · ":"")+(bad?vs.filter(x=>x.i===i).map(x=>x.m).join("; "):(lv?"Goedgekeurd verlof":k?k.label:""))+(ot?` · overwerk ${fmtMin(ot)}`:"")+(k&&k.kind==="work"?` · kosten ${eur(shiftMarg(s,i,c))}`:"")+(SG[s.id+"|"+i]?" · goedkoper in te vullen":"");
-      return `<td class="rc ${cls(i)}${SG[s.id+"|"+i]?"sug ":""}${pr?"prop ":""}${ot?"ot ":""}${lv?"lv ":""}${lk?"lk ":""}${bad?"bad":""}" data-s="${s.id}" data-i="${i}" ${c&&!lv&&!lk?'draggable="true"':""} title="${esc(tip)}" style="min-width:${px}px;${cstyle(k)}">${showTxt?(SC&&k&&k.kind==="work"&&!lv?Math.round(shiftMarg(s,i,c)):esc(c)):""}</td>`}).join("")}</tr>`}).join("");
+      return `<td class="rc ${cls(i)}${SG[s.id+"|"+i]?"sug ":""}${pr?"prop ":""}${ot?"ot ":""}${lv?"lv ":""}${lk?"lk ":""}${bad?"bad":""}" data-s="${s.id}" data-i="${i}" ${c&&!lv&&!lk?'draggable="true"':""} title="${esc(tip)}" style="min-width:${px}px;${cstyle(k)}">${showTxt?(SC&&k&&k.kind==="work"&&!lv?Math.round(shiftMarg(s,i,c)):esc(AB(c))):""}</td>`}).join("")}</tr>`}).join("");
   const cov=base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Bezetting ${esc(label)} (nodig ${need(w,c)})</td>${dates.map(i=>{const h=have(w,i,c),n=need(w,c),x=extN(w,i,c,"count");return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}${x?" ex":""}" title="${fmt(i)} ${esc(label)}: ${h}/${n}${x?` (incl. ${x} extern)`:""}">${showTxt?`${h}/${n}`:h<n&&(i>=todayIso||h)?"!":""}</td>`}).join("")}</tr>`).join("")
    +base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Gekwalificeerd ${esc(label)} (N${w.minGrade}+, nodig ${w.minQual})</td>${dates.map(i=>{const q=haveQ(w,i,c);return `<td class="cv ${q>=w.minQual?"ok":i<todayIso&&!q?"":"no"}" title="${fmt(i)} gekwalificeerd ${esc(label)}: ${q}/${w.minQual}">${showTxt?q:q<w.minQual&&(i>=todayIso||q)?"!":""}</td>`}).join("")}</tr>`).join("");
   const costRow=`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Kosten per dag (afdeling)</td>${dates.map(i=>{let t=wardStaff(w.id).reduce((a,s)=>{const c=cellCode(s,i),k=code(c);return a+(k&&k.kind==="work"?shiftMarg(s,i,c):0)+otOf(s,i)/60*s.rate*CR().ot/100},0);
@@ -427,7 +429,7 @@ function warnCard(){const W=S.warn;return `<div class="card" style="margin-botto
 function timesCard(){
   const bs=base(),n=bs.length,model=S.model;
   const rows=bs.map((b,k)=>{const nx=bs[(k+1)%n],nstart=nx.start+(k===n-1?24:0),ov=Math.round((b.end-nstart)*60),len=b.end-b.start;
-    return `<tr><td><span class="pill" style="${cstyle(b)}">${b.c}</span> ${esc(b.label)}</td><td><input type="time" step="900" data-st="${b.c}" data-f="start" value="${fmtH(b.start)}"></td><td><input type="time" step="900" data-st="${b.c}" data-f="end" value="${fmtH(b.end)}"></td><td class="c">${+len.toFixed(2)} u</td>
+    return `<tr><td><span class="pill" style="${cstyle(b)}">${AB(b.c)}</span> ${esc(b.label)}</td><td><input type="time" step="900" data-st="${b.c}" data-f="start" value="${fmtH(b.start)}"></td><td><input type="time" step="900" data-st="${b.c}" data-f="end" value="${fmtH(b.end)}"></td><td class="c">${+len.toFixed(2)} u</td>
     <td class="c">${ov>0?`<span class="pill p-ok">overdracht ${ov} min met ${esc(nx.label)}</span>`:ov<0?`<span class="pill p-warn">gat ${-ov} min voor ${esc(nx.label)}</span>`:`<span class="mini">sluit aan</span>`}</td></tr>`}).join("");
   const gaps=bs.some((b,k)=>{const nx=bs[(k+1)%n];return b.end<nx.start+(k===n-1?24:0)-1e-9});
   return `<div class="card" style="margin-bottom:14px"><h2>Diensttijden (${model}-dienstenmodel)</h2><p class="mini">Stel de begin- en eindtijden per dienst in. Een eindtijd vóór de starttijd telt als de volgende dag (nachtdienst). Laat diensten overlappen voor de patiëntenoverdracht.</p>
@@ -444,7 +446,7 @@ function rules(){
   <div class="card" style="margin-top:14px"><h2>Regels die bij elk rooster worden gecontroleerd</h2><table><tr><th>Regel</th><th>Herkomst</th><th class="c">Overtredingen nu</th></tr>
   ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Persoon: min. rust. Gebruikt begin-/eindtijden van de codes.",shiftgap:"Persoon: aantal diensten dat vrij moet blijven tussen twee diensten (1 = na een dag-dienst niet direct de avonddienst).",maxDay:"Persoon: max. uren/dag t.o.v. uren van de code.",week:"Persoon: max. uren/week.",gap:"Persoon: max. vrije dagen achter elkaar (verlofdagen tellen niet).",double:"Persoon: geen dubbele diensten + code 'dekt' meer dan één dienst.",schedule:"Persoon: toegestane diensten en niet-beschikbare weekdagen."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
   <div class="card" style="margin-top:14px"><h2>Dienst- en eigen codes</h2><div class="scroll"><table><tr><th>Code</th><th>Omschrijving</th><th>Soort</th><th>Tijd / tegoed</th><th>Uren</th><th>Dekt dienst</th><th>Regeleffect</th><th></th></tr>
-  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Werk":"Afwezigheid"}</td><td>${k.kind==="work"?fmtH(k.start)+"–"+fmtH(k.end):k.credit+" u tegoed"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"geen (geen afdelingsdekking)":"–"}</td>
+  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(AB(k.c))}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Werk":"Afwezigheid"}</td><td>${k.kind==="work"?fmtH(k.start)+"–"+fmtH(k.end):k.credit+" u tegoed"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"geen (geen afdelingsdekking)":"–"}</td>
   <td class="mini" style="white-space:normal">${k.kind==="absence"?"Blokkeert auto-invullen; geen afdelingsdekking; "+(LEAVECODE.Holiday===k.c?"gezet door goedgekeurde vakantieverzoeken":LEAVECODE["Day off"]===k.c?"gezet door goedgekeurde verzoeken om vrije dag":"handmatig gezet"):`Telt ${hrs(k)} u mee voor dag-/weekgrenzen${k.covers.length>1?"; geldt als dubbele dienst":""}`}</td>
   <td>${k.builtin?`<span class="mini">standaard</span>`:`<button class="x" data-act="delcode" data-c="${esc(k.c)}">×</button>`}</td></tr>`).join("")}</table></div>
   <form class="form" id="addCode" style="margin-top:12px"><label>Code<input name="c" maxlength="3" required style="width:70px"></label><label>Omschrijving<input name="label" required></label>
@@ -481,7 +483,7 @@ function report(){
   ${st.map(s=>`<tr><td>${esc(s.name)}</td><td>${nl(s.role)}</td><td>${s.grade}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td>${dts.length<=31?dts.map(i=>`<td class="c">${cellCode(s,i)||"–"}</td>`).join(""):""}<td class="c">${hoursIn(s,dts)}</td><td class="c">${otIn(s,dts)?fmtMin(otIn(s,dts)):"–"}</td></tr>`).join("")}</table></div>`:""}
   ${sec.leave?`<div class="card scroll" style="margin-bottom:14px"><h2>Verzoeken (${reqs.length}: ${["Approved","Pending","Denied"].map(x=>reqs.filter(r=>r.status===x).length+" "+nl(x).toLowerCase()).join(", ")})</h2><table><tr><th>Persoon</th><th>Soort</th><th>Start</th><th>Einde</th><th>Status</th><th>Notitie</th></tr>
   ${reqs.sort((a,b)=>a.from.localeCompare(b.from)).map(r=>tr([esc(staffName(r.staff)),nl(r.type),fmt(r.from),fmt(r.to),nl(r.status),esc((r.shift?"Dienst "+r.shift+" ":"")+r.note)])).join("")}</table></div>`:""}
-  ${sec.seasons?S.seasons.map(se=>{const days=range(se.from,se.to);return `<div class="card scroll" style="margin-bottom:14px"><h2>${esc(se.name)} · ${fmt(se.from)} → ${fmt(se.to)} (${days.length} dagen, limiet ${se.cap}%)</h2><table><tr><th>Afdeling</th><th class="c">Limiet</th><th class="c">Piek goedgekeurd</th><th class="c">Piek incl. aangevraagd</th></tr>
+  ${sec.seasons?S.seasons.map(se=>{const days=range(se.from,se.to);return `<div class="card scroll" style="margin-bottom:14px"><h2>${esc(se.name)} · ${fmt(se.from)} → ${fmt(se.to)} (${days.length} dagen, limiet ${se.cap}%)</h2><table><tr><th>Afdeling</th><th class="c">Limiet</th><th class="c">Piek goedgekeurd</th><th class="c">Piek incl. verzoeken</th></tr>
   ${wards.map(w=>tr([esc(w.name),capOf(w.id,se),Math.max(0,...days.map(i=>onLeave(w.id,i,["Approved"]))),Math.max(0,...days.map(i=>onLeave(w.id,i,["Approved","Pending"])))])).join("")}</table></div>`}).join(""):""}
   ${sec.viol?`<div class="card scroll"><h2>Regelovertredingen (${viol.length})</h2><table><tr><th>Persoon</th><th>Regel</th><th>Detail</th></tr>${viol.map(v=>tr([esc(v.s.name),RULES[v.r],esc(v.m)])).join("")||`<tr><td colspan="3">Geen.</td></tr>`}</table></div>`:""}</div>`}
 const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>no(new Error("laden mislukt"));document.head.appendChild(s)});
@@ -687,7 +689,7 @@ function portalBase(){
   ${todo.map(a=>`<div class="card" style="margin-bottom:8px"><b>${esc(a.title)}</b> <span class="mini">· ${nl(a.kind)} · verstuurd ${fmt(a.sent)}</span><div class="mini" style="margin:4px 0;white-space:normal">${esc(a.detail)}</div>
   <div class="tools" style="margin:0"><input data-cm="${a.id}" placeholder="Motivering / opmerking (optioneel)" style="flex:1"><button class="btn pri" data-act="apans" data-a="${a.id}" data-v="Approved">Goedkeuren</button><button class="btn" data-act="apans" data-a="${a.id}" data-v="Declined">Weigeren</button></div></div>`).join("")||`<p class="mini">Niets om goed te keuren.</p>`}
   <h2 style="margin-top:12px">Beantwoord</h2>${mine.filter(a=>a.status!=="Sent").map(a=>`<div class="mini">${a.status==="Approved"?"✓":"✗"} ${esc(a.title)} — ${nl(a.status)} ${a.answered?fmt(a.answered):""} ${esc(a.comment)}</div>`).join("")||`<p class="mini">–</p>`}</div>
-  <div class="card"><h2>Mijn komende 14 dagen</h2><div style="display:flex;flex-wrap:wrap;gap:4px">${dts.map(i=>{const c=cellCode(s,i),k=code(c);return `<div style="width:52px;text-align:center;border-radius:6px;padding:3px 0;${cstyle(k)}${k?"":";border:1px solid var(--line)"}"><div class="mini" style="font-size:10px">${DAYS[dowOf(i)]} ${+i.slice(8)}</div><b>${c||"–"}</b></div>`}).join("")}</div>
+  <div class="card"><h2>Mijn komende 14 dagen</h2><div style="display:flex;flex-wrap:wrap;gap:4px">${dts.map(i=>{const c=cellCode(s,i),k=code(c);return `<div style="width:52px;text-align:center;border-radius:6px;padding:3px 0;${cstyle(k)}${k?"":";border:1px solid var(--line)"}"><div class="mini" style="font-size:10px">${DAYS[dowOf(i)]} ${+i.slice(8)}</div><b>${c?AB(c):"–"}</b></div>`}).join("")}</div>
   <h2 style="margin-top:12px">Mijn overwerk deze maand</h2><p>${fmtMin(otIn(s,md))} <span class="mini">(limiet ${S.warn.otMonthH} u)</span></p>
   <h2>Verlof of wens aanvragen</h2><form class="form" id="portalReq"><label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
   <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label><label>Notitie<input name="note"></label><button class="btn pri">Versturen</button></form>
@@ -1166,7 +1168,7 @@ function mine(){
    return cells.map(i=>{const out=i>end,c=cellCode(s,i),k=code(c),past=i<todayIso,m=mates(i,c);
     return `<div class="d ${dowOf(i)>=5?"we ":""}${past?"past ":""}${i===todayIso?"today ":""}${out?"out":""}"><div class="n"><b>${+i.slice(8)}</b><span>${i===todayIso?"vandaag":+i.slice(8)===1?new Date(i+"T00:00:00").toLocaleDateString("nl-NL",{month:"short"}):""}</span></div>
     ${(()=>{const evs=calEvents().filter(e=>evDay(e)===i),cf=gcalConflicts(s,i,calEvents());return evs.length?`<div class="mt" style="border-top:1px dashed var(--line);margin-top:4px;padding-top:2px;color:${cf.length?"var(--bad)":"var(--mute)"}" title="${esc(evs.map(e=>(e.all?"":String(e.s).slice(11,16)+" ")+e.t).join("\n"))}">${cf.length?"⚠ ":"✦ "}${esc(evs[0].t.slice(0,14))}${evs.length>1?" +"+(evs.length-1):""}</div>`:""})()}
-    ${c?`<div style="margin-top:4px"><span class="pill" style="${cstyle(k)}">${esc(c)}</span></div><div class="mt">${k&&k.kind==="work"?fmtH(k.start)+"–"+fmtH(k.end):k?esc(k.label):""}${m.length?"<br>met "+m.slice(0,4).join(", ")+(m.length>4?" +"+(m.length-4):""):""}</div>`:`<div class="mt" style="margin-top:8px">vrij</div>`}</div>`}).join("")})()}</div>
+    ${c?`<div style="margin-top:4px"><span class="pill" style="${cstyle(k)}">${esc(AB(c))}</span></div><div class="mt">${k&&k.kind==="work"?fmtH(k.start)+"–"+fmtH(k.end):k?esc(k.label):""}${m.length?"<br>met "+m.slice(0,4).join(", ")+(m.length>4?" +"+(m.length-4):""):""}</div>`:`<div class="mt" style="margin-top:8px">vrij</div>`}</div>`}).join("")})()}</div>
   ${gcalCard(s)}
   ${vs.length?`<p class="note">⚠ ${vs.length} regel(s) in je rooster zijn niet in orde — bespreek met je hoofdverpleegkundige.</p>`:""}
   <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="team">Team-rooster</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
@@ -1206,7 +1208,7 @@ function team(){
   const sh=s=>s.name;
   return `<div class="tools"><span class="seg">${seg}</span><span class="seg"><button class="btn" data-act="toff" data-n="-1">◀</button><button class="btn" data-act="toff" data-n="0">Vandaag</button><button class="btn" data-act="toff" data-n="1">▶</button></span><b>${esc(w.name)} · ${dayLabel(days[0])} – ${dayLabel(days[days.length-1])}</b></div>
   <div class="rwrap"><table class="rt"><thead><tr class="h2"><th class="nm">Collega</th>${days.map(i=>`<th class="${dowOf(i)>=5?"we ":""}${i===todayIso?"today":""}" style="min-width:${span>14?30:46}px">${span>14?(+i.slice(8)):DAYS[dowOf(i)]+" "+(+i.slice(8))}</th>`).join("")}</tr></thead><tbody>
-  ${st.map(s=>`<tr${s.id===me.id?' style="outline:2px solid var(--accent)"':""}><td class="nm"><b>${esc(sh(s))}</b>${s.id===me.id?' <span class="pill p-ok" style="padding:0 6px">ik</span>':""} <span class="mini">${ROLEAB[s.role]}${s.grade}</span></td>${days.map(i=>{const c=cellCode(s,i),k=code(c);return `<td class="rc ${dowOf(i)>=5?"we ":""}${i===todayIso?"today ":""}${leaveAt(s,i)?"lv":""}" title="${esc(s.name)} · ${dayLabel(i)}: ${k?esc(k.label):"vrij"}" style="${cstyle(k)}">${esc(c)}</td>`}).join("")}</tr>`).join("")}
+  ${st.map(s=>`<tr${s.id===me.id?' style="outline:2px solid var(--accent)"':""}><td class="nm"><b>${esc(sh(s))}</b>${s.id===me.id?' <span class="pill p-ok" style="padding:0 6px">ik</span>':""} <span class="mini">${ROLEAB[s.role]}${s.grade}</span></td>${days.map(i=>{const c=cellCode(s,i),k=code(c);return `<td class="rc ${dowOf(i)>=5?"we ":""}${i===todayIso?"today ":""}${leaveAt(s,i)?"lv":""}" title="${esc(s.name)} · ${dayLabel(i)}: ${k?esc(k.label):"vrij"}" style="${cstyle(k)}">${esc(AB(c))}</td>`}).join("")}</tr>`).join("")}
   ${base().map(({c,label})=>`<tr><td class="nm" style="font-size:11px;color:var(--mute)">Bezetting ${esc(label)}</td>${days.map(i=>{const h=have(w,i,c),n=need(w,c);return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}" title="${dayLabel(i)} ${esc(label)}: ${h}/${n}">${span>14?"":h+"/"+n}</td>`}).join("")}</tr>`).join("")}</tbody></table></div>
   <p class="note">Zo staat het hele team ingeroosterd. Jouw eigen rij staat bovenaan omlijnd. Wil je ruilen met een collega? Ga naar <a data-tab="portal" style="cursor:pointer;text-decoration:underline">Ruilen & wensen</a>.</p>`}
 function openShifts(){
@@ -1270,6 +1272,7 @@ function seedRooms(){S.rooms=S.rooms||[];S.wards.forEach((w,wi)=>{if(S.rooms.som
   while(left>0){const b=Math.min(sizes[(n-1)%sizes.length],left),o=Math.min(b,occ);S.rooms.push({id:"r"+w.id+"_"+n,ward:w.id,num:String((wi+1)*100+n),sex:b===1?"Alle":(n%3===1?"Man":n%3===2?"Vrouw":"Alle"),active:true,type:b===1?"Eenpersoonskamer":b===2?"Tweepersoonskamer":"Meerpersoonskamer",beds:b,occ:o,note:b===1&&n%4===0?"Isolatie":""});left-=b;occ-=o;n++}})}
 const norm=()=>{if(!S.roomsSeeded){S.roomsSeeded=1;seedRooms()}
   S.defaults.minShiftGap=S.defaults.minShiftGap==null?1:S.defaults.minShiftGap;
+  (S.custom||[]).forEach(k=>{if(k.c==="R"&&/aangevraagd/.test(k.label))k.label="Verlof (verzoek)"});
   if(!S.codeA){S.codeA=1;Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="A"}));
     S.staff.forEach(s=>{s.allowed=(s.allowed||[]).map(x=>x==="E"?"A":x)});(S.custom||[]).forEach(c=>{c.covers=(c.covers||[]).map(x=>x==="E"?"A":x)});
     S.requests.forEach(r=>{if(r.shift==="E")r.shift="A"});(S.extBook||[]).forEach(b=>{if(b.shift==="E")b.shift="A"});
