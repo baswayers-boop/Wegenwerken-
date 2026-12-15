@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="nl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hospital Resource Planner</title>
-<meta name="claude:search" content="An interactive hospital resource planning tool with demo data. Plan nurse rosters per ward with live coverage checks, track bed occupancy with a 7-day projection, and schedule operating theatre cases with conflict detection. Looks like a clean clinical operations dashboard with tabs; also known as a capacity and staffing planner.">
+<title>Ziekenhuis Resourceplanner</title>
+<meta name="claude:search" content="Een interactieve resourceplanner voor ziekenhuizen met demodata, in het Nederlands. Plan verpleegkundigenroosters per afdeling met live controle op bezetting en kwalificaties, volg bedbezetting, beheer overwerk, goedkeuringen, externe inzet en kosten, en plan OK-programma. Ziet eruit als een overzichtelijk dashboard met tabbladen; ook bekend als capaciteits- en personeelsplanner.">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#f5f7fa;--card:#fff;--ink:#16202c;--mute:#5b6878;--line:#e1e6ed;--accent:#0b6e8a;--accent-s:#e1f1f6;--ok:#1f8a57;--ok-s:#e0f3ea;--warn:#b86e00;--warn-s:#fdf0d8;--bad:#c4302b;--bad-s:#fbe3e1}
@@ -69,7 +69,7 @@ input[type=number]{width:64px}textarea{font:inherit;padding:6px 8px;border:1px s
 #cmenu{position:fixed;z-index:50;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px #0003;padding:4px;display:grid;grid-template-columns:repeat(3,1fr);gap:3px;max-width:230px}
 #cmenu button{border:0;border-radius:5px;padding:5px 6px;cursor:pointer;font:inherit;font-weight:600;background:transparent;color:var(--ink)}#cmenu button:hover{outline:2px solid var(--accent)}
 @media print{.rwrap{max-height:none}}
-.rc.ot{position:relative}.rc.ot::after{content:"";position:absolute;right:2px;top:2px;width:5px;height:5px;border-radius:50%;background:var(--bad)}
+.rc.sug{box-shadow:inset 0 0 0 2px var(--ok)}.rc.prop{outline:2px dashed var(--accent);outline-offset:-2px}.rc.ot{position:relative}.rc.ot::after{content:"";position:absolute;right:2px;top:2px;width:5px;height:5px;border-radius:50%;background:var(--bad)}
 .cv.ex{box-shadow:inset 0 -2px var(--accent)}
 nav button{padding:6px 10px}
 .sev{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}.sev.critical{background:var(--bad)}.sev.warning{background:var(--warn)}.sev.info{background:var(--accent)}
@@ -79,17 +79,17 @@ nav button{padding:6px 10px}
 </head>
 <body>
 <header class="no-print">
-  <h1>Hospital Resource Planner<small id="sub"></small></h1>
+  <h1>Ziekenhuis Resourceplanner<small id="sub"></small></h1>
   <nav id="nav"></nav>
-  <label style="font-size:12px;color:var(--mute)">Shift model <select id="modelSel"><option value="3">3 shifts / day (8 h)</option><option value="2">2 shifts / day (12 h)</option></select></label>
-  <button class="btn" id="bell" title="Warnings"></button>
-  <button class="btn" id="reset" title="Restore demo data">Reset demo data</button>
+  <label style="font-size:12px;color:var(--mute)">Dienstmodel <select id="modelSel"><option value="3">3 diensten / dag (8 u)</option><option value="2">2 diensten / dag (12 u)</option></select></label>
+  <button class="btn" id="bell" title="Waarschuwingen"></button>
+  <button class="btn" id="reset" title="Demodata terugzetten">Demodata herstellen</button>
 </header>
 <main id="main"></main>
 <script>
 "use strict";
-const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
-const KEY="hospital-planner-v4";
+const DAYS=["Ma","Di","Wo","Do","Vr","Za","Zo"];
+const KEY="hospital-planner-v5";
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad=n=>String(n).padStart(2,"0");
 const isoOf=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -99,7 +99,7 @@ const addDays=(iso,n)=>{const d=new Date(iso+"T00:00:00");d.setDate(d.getDate()+
 const dowOf=iso=>(new Date(iso+"T00:00:00").getDay()+6)%7;
 const mondayOf=iso=>addDays(iso,-dowOf(iso));
 const todayIso=isoOf(new Date());
-const fmt=iso=>new Date(iso+"T00:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
+const fmt=iso=>new Date(iso+"T00:00:00").toLocaleDateString("nl-NL",{day:"numeric",month:"short",year:"numeric"});
 const dateOf=i=>fmt(weekIso(i)).replace(/,? \d{4}$/,"");
 const dayLabel=iso=>fmt(iso).replace(/,? \d{4}$/,"");
 const weekDates=()=>[0,1,2,3,4,5,6].map(weekIso);
@@ -110,13 +110,13 @@ let rnd=7;const rand=()=>(rnd=(rnd*1664525+1013904223)%4294967296)/4294967296;
 function demo(){
   const wards=[
     {id:"icu",name:"Intensive Care",beds:6,occ:5,ratio:2,adm:1,dis:1},
-    {id:"ed",name:"Emergency Obs.",beds:8,occ:6,ratio:4,adm:4,dis:4},
-    {id:"surg",name:"Surgery",beds:14,occ:11,ratio:5,adm:3,dis:2},
-    {id:"med",name:"General Medicine",beds:16,occ:12,ratio:6,adm:4,dis:3},
-    {id:"ped",name:"Paediatrics",beds:8,occ:5,ratio:5,adm:2,dis:2},
-    {id:"mat",name:"Maternity",beds:8,occ:6,ratio:4,adm:2,dis:2}];
+    {id:"ed",name:"Spoedeisende Hulp (obs.)",beds:8,occ:6,ratio:4,adm:4,dis:4},
+    {id:"surg",name:"Chirurgie",beds:14,occ:11,ratio:5,adm:3,dis:2},
+    {id:"med",name:"Interne Geneeskunde",beds:16,occ:12,ratio:6,adm:4,dis:3},
+    {id:"ped",name:"Kinderafdeling",beds:8,occ:5,ratio:5,adm:2,dis:2},
+    {id:"mat",name:"Verloskunde",beds:8,occ:6,ratio:4,adm:2,dis:2}];
   const mq={icu:2,ed:1,surg:1,med:1,ped:1,mat:1};wards.forEach(w=>{w.minQual=mq[w.id];w.minGrade=3});
-  const groups=[{id:"g1",name:"Team A",together:true},{id:"g2",name:"Team B",together:true},{id:"g3",name:"Team C",together:true},{id:"g4",name:"Float pool",together:false}];
+  const groups=[{id:"g1",name:"Team A",together:true},{id:"g2",name:"Team B",together:true},{id:"g3",name:"Team C",together:true},{id:"g4",name:"Floatpool",together:false}];
   const defaults={maxDay:12,maxWeek:48,minRest:11,maxGap:4,noDouble:true};
   const first=["Anna","Ben","Carla","David","Elif","Farah","Giulia","Hugo","Ines","Jonas","Kim","Lena","Marco","Nadia","Omar","Petra","Quinn","Rosa","Sven","Tara","Uma","Victor","Wen","Yara","Zoe"];
   const last=["Berg","Chen","Dubois","Evans","Fischer","Garcia","Haddad","Ivanov","Jansen","Kaya","Lopez","Meyer","Novak","Okafor","Patel","Rossi","Silva","Tanaka","Visser","Weber"];
@@ -126,53 +126,56 @@ function demo(){
     const id="s"+n,f=first[n%first.length],l=last[(n*7)%last.length];
     const role=[14,15].includes(n)?"Doctor":[30,31].includes(n)?"Support staff":n%6===5?"Care assistant":"Nurse";
     const grade=role==="Doctor"?(n===14?4:5):role==="Support staff"?(n===30?2:3):role==="Care assistant"?(n%12===5?1:2):[3,3,4,2,3,4,3,4][n%8];
-    staff.push({id,role,grade,name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","E","N"],offDays:[],note:""});
+    staff.push({id,role,grade,rate:defRate({role,grade}),name:f+" "+l,email:`${f}.${l}@example.org`.toLowerCase(),phone:"+00 555 01"+pad(n),ward:w.id,group:groups[n%4].id,...defaults,allowed:["D","E","N"],offDays:[],note:""});
     roster[id]={};n++;}});
-  Object.assign(staff[3],{allowed:["D"],offDays:[5,6],note:"Days only, no weekends"});
-  Object.assign(staff[7],{maxDay:8,maxWeek:30,note:"Part-time (max 30 h/week)"});
-  Object.assign(staff[12],{noDouble:false,maxDay:16,minRest:8,note:"Volunteers for double shifts"});
-  Object.assign(staff[20],{allowed:["N"],note:"Night shifts only"});
+  Object.assign(staff[3],{allowed:["D"],offDays:[5,6],note:"Alleen dagdiensten, geen weekenden"});
+  Object.assign(staff[7],{maxDay:8,maxWeek:30,note:"Parttime (max 30 u/week)"});
+  Object.assign(staff[12],{noDouble:false,maxDay:16,minRest:8,note:"Wil dubbele diensten doen"});
+  Object.assign(staff[20],{allowed:["N"],note:"Alleen nachtdiensten"});
   const R=(staff,type,from,to,o={})=>({id:"r"+Math.random().toString(36).slice(2,8),staff:"s"+staff,type,from,to,prio:1,shift:"",note:"",status:"Pending",...o});
   const requests=[
     R(0,"Holiday","2026-12-23","2026-12-31"),R(1,"Holiday","2026-12-28","2027-01-03"),
     R(2,"Holiday","2026-12-24","2026-12-26",{status:"Approved"}),R(3,"Holiday","2026-12-23","2027-01-01"),
     R(4,"Holiday","2026-12-17","2026-12-18",{status:"Approved"}),R(5,"Day off","2026-12-19","2026-12-19",{status:"Approved"}),
-    R(6,"Shift wish","2026-12-16","2026-12-18",{shift:"N",note:"Prefers nights",status:"Approved"}),
-    R(7,"Non-standard","2026-12-01","2027-03-31",{note:"Max 6 h/day, school hours 09–15",status:"Approved"}),
+    R(6,"Shift wish","2026-12-16","2026-12-18",{shift:"N",note:"Voorkeur voor nachtdienst",status:"Approved"}),
+    R(7,"Non-standard","2026-12-01","2027-03-31",{note:"Max 6 u/dag, schooltijden 09–15",status:"Approved"}),
     R(11,"Holiday","2026-12-22","2027-01-02",{prio:2}),R(9,"Holiday","2027-07-05","2027-07-19"),R(10,"Holiday","2027-07-12","2027-07-26",{prio:2}),
     R(18,"Holiday","2026-12-24","2027-01-02"),R(19,"Holiday","2026-12-27","2027-01-04",{prio:3})];
   const custom=[
-    {c:"H",label:"Holiday",kind:"absence",credit:8,color:"#2f9e6b"},
-    {c:"R",label:"Day off (requested)",kind:"absence",credit:8,color:"#7a8696"},
-    {c:"S",label:"Sick leave",kind:"absence",credit:8,color:"#d9534f"},
-    {c:"T",label:"Training",kind:"work",start:9,end:17,covers:[],color:"#a05bd0"},
-    {c:"LD",label:"Long day",kind:"work",start:7,end:19,covers:["D","E"],color:"#d4568b"},
-    {c:"DD",label:"Double shift",kind:"work",start:7,end:23,covers:["D","E"],color:"#c4302b"}];
-  const seasons=[{id:"z1",name:"Christmas & New Year",from:"2026-12-21",to:"2027-01-04",cap:25},{id:"z2",name:"Summer 2027",from:"2027-07-01",to:"2027-08-31",cap:30}];
+    {c:"H",label:"Vakantie",kind:"absence",credit:8,color:"#2f9e6b"},
+    {c:"R",label:"Vrije dag (aangevraagd)",kind:"absence",credit:8,color:"#7a8696"},
+    {c:"S",label:"Ziekteverlof",kind:"absence",credit:8,color:"#d9534f"},
+    {c:"T",label:"Opleiding",kind:"work",start:9,end:17,covers:[],color:"#a05bd0"},
+    {c:"LD",label:"Lange dag",kind:"work",start:7,end:19,covers:["D","E"],color:"#d4568b"},
+    {c:"DD",label:"Dubbele dienst",kind:"work",start:7,end:23,covers:["D","E"],color:"#c4302b"}];
+  const seasons=[{id:"z1",name:"Kerst & Nieuwjaar",from:"2026-12-21",to:"2027-01-04",cap:25},{id:"z2",name:"Zomer 2027",from:"2027-07-01",to:"2027-08-31",cap:30}];
   const cases=[
-    {id:"c1",or:0,day:0,start:480,dur:150,label:"Hip replacement",surgeon:"Dr. Visser"},{id:"c2",or:0,day:0,start:660,dur:120,label:"Knee arthroscopy",surgeon:"Dr. Visser"},
-    {id:"c3",or:1,day:0,start:450,dur:180,label:"Bowel resection",surgeon:"Dr. Patel"},{id:"c4",or:1,day:0,start:600,dur:90,label:"Hernia repair",surgeon:"Dr. Okafor"},
-    {id:"c5",or:2,day:0,start:540,dur:240,label:"CABG",surgeon:"Dr. Chen"},{id:"c6",or:3,day:0,start:480,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
-    {id:"c7",or:3,day:0,start:570,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},{id:"c8",or:0,day:1,start:480,dur:200,label:"Spinal fusion",surgeon:"Dr. Meyer"},
-    {id:"c9",or:2,day:1,start:480,dur:120,label:"Appendectomy",surgeon:"Dr. Novak"}];
+    {id:"c1",or:0,day:0,start:480,dur:150,label:"Heupprothese",surgeon:"Dr. Visser"},{id:"c2",or:0,day:0,start:660,dur:120,label:"Knie-arthroscopie",surgeon:"Dr. Visser"},
+    {id:"c3",or:1,day:0,start:450,dur:180,label:"Darmresectie",surgeon:"Dr. Patel"},{id:"c4",or:1,day:0,start:600,dur:90,label:"Liesbreukherstel",surgeon:"Dr. Okafor"},
+    {id:"c5",or:2,day:0,start:540,dur:240,label:"Bypassoperatie (CABG)",surgeon:"Dr. Chen"},{id:"c6",or:3,day:0,start:480,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},
+    {id:"c7",or:3,day:0,start:570,dur:60,label:"Cataract",surgeon:"Dr. Lopez"},{id:"c8",or:0,day:1,start:480,dur:200,label:"Spinale fusie",surgeon:"Dr. Meyer"},
+    {id:"c9",or:2,day:1,start:480,dur:120,label:"Blindedarmoperatie",surgeon:"Dr. Novak"}];
   const overtime={s0:{[weekIso(0)]:45,[weekIso(1)]:30},s1:{[weekIso(1)]:90},s2:{[weekIso(0)]:15}};
   const approvals=[
-    {id:"a1",staff:"s0",kind:"Roster",title:"Roster (earlier draft)",detail:"Shifts for the coming weeks.",status:"Sent",sent:addDays(todayIso,-5),answered:"",comment:""},
-    {id:"a2",staff:"s1",kind:"Overtime",title:"Overtime 1h30",detail:"Extra time on "+fmt(weekIso(1)),status:"Approved",sent:addDays(todayIso,-3),answered:addDays(todayIso,-2),comment:"OK"},
-    {id:"a3",staff:"s2",kind:"Roster",title:"Roster (earlier draft)",detail:"Shifts for the coming weeks.",status:"Declined",sent:addDays(todayIso,-4),answered:addDays(todayIso,-3),comment:"Cannot do Saturday nights"}];
+    {id:"a1",staff:"s0",kind:"Roster",title:"Rooster (eerdere versie)",detail:"Diensten voor de komende weken.",status:"Sent",sent:addDays(todayIso,-5),answered:"",comment:""},
+    {id:"a2",staff:"s1",kind:"Overtime",title:"Overwerk 1u30",detail:"Extra tijd op "+fmt(weekIso(1)),status:"Approved",sent:addDays(todayIso,-3),answered:addDays(todayIso,-2),comment:"OK"},
+    {id:"a3",staff:"s2",kind:"Roster",title:"Rooster (eerdere versie)",detail:"Diensten voor de komende weken.",status:"Declined",sent:addDays(todayIso,-4),answered:addDays(todayIso,-3),comment:"Kan geen zaterdagnachten"}];
   const agencies=[{id:"ag1",name:"CarePlus Agency",email:"bookings@careplus.example.org",rate:38},{id:"ag2",name:"MediFlex Staffing",email:"desk@mediflex.example.org",rate:44}];
   const extBook=[{id:"x1",ward:"surg",date:addDays(todayIso,9),shift:"N",count:1,qual:0,agency:"ag1",status:"Requested"}];
+  const contacts=[{id:"k1",ward:"ped",name:"Sanne de Vries",role:"Teamleider",phone:"+31 20 555 0101",email:"sanne.devries@example.org"},
+    {id:"k2",ward:"icu",name:"Mark Jansen",role:"Hoofdverpleegkundige",phone:"+31 20 555 0102",email:"mark.jansen@example.org"},
+    {id:"k3",ward:"",name:"Roosterbureau",role:"Planning hele ziekenhuis",phone:"+31 20 555 0100",email:"planning@example.org"}];
   const warn={occWarn:85,occCrit:95,otMonthH:10,lookahead:7,pendingDays:3};
-  return{model:3,overtime,approvals,agencies,extBook,warn,locked:{},lockAll:false,lockPast:false,wards,groups,defaults,staff,roster,requests,custom,seasons,cases,ors:["OR 1","OR 2","OR 3 (Cardiac)","OR 4 (Day surgery)"]};
+  return{model:3,cost:{ot:150,eve:20,night:40,weekend:30},proposals:[],dragMode:"voorstel",contacts,overtime,approvals,agencies,extBook,warn,locked:{},lockAll:false,lockPast:false,wards,groups,defaults,staff,roster,requests,custom,seasons,cases,ors:["OK 1","OK 2","OK 3 (Hart)","OK 4 (Dagbehandeling)"]};
 }
-let S;try{S=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem("hospital-planner-v3"))}catch(e){}
-const ui={role:"",pr:"",ow:"",otDay:todayIso,af:"",asStaff:"s0",view:"week",anchor:weekIso(0),msg:"",drag:null,tab:"overview",ward:"icu",group:"",day:0,season:"z1",pw:"",pg:"",pq:"",editing:null,rs:"",
+let S;try{S=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem("hospital-planner-v4")||localStorage.getItem("hospital-planner-v3"))}catch(e){}
+const ui={cw:"",opt:null,undo:"",role:"",pr:"",ow:"",otDay:todayIso,af:"",asStaff:"s0",view:"week",anchor:weekIso(0),msg:"",wmsg:"",simMsg:"",sim:{act:"swap",mine:"",coll:"",to:""},drag:null,tab:"overview",ward:"icu",group:"",day:0,season:"z1",pw:"",pg:"",pq:"",editing:null,rs:"",
   rep:{ward:"",group:"",secs:{kpi:1,period:1,wards:1,staff:1,leave:1,seasons:1,viol:1}}};
 const save=()=>{buildLeave();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 /* ---------- codes & rules ---------- */
-const BASE3=[{c:"D",label:"Day",start:7,end:15,color:"#2a9bbd"},{c:"E",label:"Evening",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Night",start:23,end:31,color:"#7a6cf0"}];
-const BASE2=[{c:"D",label:"Day",start:7,end:19,color:"#2a9bbd"},{c:"N",label:"Night",start:19,end:31,color:"#7a6cf0"}];
+const BASE3=[{c:"D",label:"Dag",start:7,end:15,color:"#2a9bbd"},{c:"E",label:"Avond",start:15,end:23,color:"#d18a1c"},{c:"N",label:"Nacht",start:23,end:31,color:"#7a6cf0"}];
+const BASE2=[{c:"D",label:"Dag",start:7,end:19,color:"#2a9bbd"},{c:"N",label:"Nacht",start:19,end:31,color:"#7a6cf0"}];
 const base=()=>(S.model===2?BASE2:BASE3).map(b=>({...b,kind:"work",covers:[b.c],builtin:true}));
 const codeDefs=()=>base().concat(S.custom);
 const code=c=>codeDefs().find(x=>x.c===c)||(c?{c,label:c,kind:"absence",credit:0,covers:[],color:"#888"}:null);
@@ -192,21 +195,21 @@ function VD(){const k=ui.view+ui.anchor;if(k!==_k){_k=k;const v=viewDates();_v=r
 function shiftAnchor(n){const a=ui.anchor;
   if(ui.view==="day")ui.anchor=addDays(a,n);else if(ui.view==="week")ui.anchor=addDays(a,7*n);
   else{const d=new Date(a.slice(0,8)+"01T00:00:00");d.setMonth(d.getMonth()+n*(ui.view==="month"?1:3));ui.anchor=isoOf(d)}}
-function periodLabel(){const v=viewDates(),mo=i=>new Date(i+"T00:00:00").toLocaleDateString(undefined,{month:"long",year:"numeric"});
+function periodLabel(){const v=viewDates(),mo=i=>new Date(i+"T00:00:00").toLocaleDateString("nl-NL",{month:"long",year:"numeric"});
   return ui.view==="day"?fmt(v[0]):ui.view==="week"?`${fmt(v[0])} – ${fmt(v[6])}`:ui.view==="month"?mo(v[0]):`${mo(v[0])} – ${mo(v[v.length-1])}`}
 const isLocked=(s,i)=>!!(S.lockAll||S.locked[s.id]||(S.lockPast&&i<todayIso));
-const RULES={rest:"Minimum rest between shifts",maxDay:"Max hours per day",week:"Max hours per week",gap:"Max gap between shifts",double:"Double shift not allowed",schedule:"Non-standard schedule (allowed shifts / days off)"};
+const RULES={rest:"Minimale rust tussen diensten",maxDay:"Max. uren per dag",week:"Max. uren per week",gap:"Max. vrije dagen achter elkaar",double:"Dubbele dienst niet toegestaan",schedule:"Afwijkend rooster (toegestane diensten / vrije dagen)"};
 function violations(s,dates){
   dates=dates||VD();
   const v=[],cs=dates.map(i=>code(cellCode(s,i))),w=k=>k&&k.kind==="work",lab=dayLabel;
   cs.forEach((k,j)=>{if(!w(k))return;const i=dates[j];
-    if(s.noDouble&&k.covers.length>1)v.push({i,r:"double",m:`${lab(i)}: double shift (${k.c})`});
-    if(k.covers.some(x=>!s.allowed.includes(x)))v.push({i,r:"schedule",m:`${lab(i)}: ${k.c} not in allowed shifts`});
-    if(s.offDays.includes(dowOf(i)))v.push({i,r:"schedule",m:`${lab(i)}: marked unavailable`});
-    if(j<cs.length-1&&w(cs[j+1])){const rest=cs[j+1].start+24-k.end;if(rest<s.minRest)v.push({i:dates[j+1],r:"rest",m:`${lab(dates[j+1])}: only ${rest} h rest after ${lab(i)} (min ${s.minRest})`})}});
-  dates.forEach((i,j)=>{const ot=otOf(s,i),tot=hrs(cs[j])+ot/60;if(tot>s.maxDay)v.push({i,r:"maxDay",m:`${lab(i)}: ${tot} h${ot?` (incl. ${fmtMin(ot)} overtime)`:""} > ${s.maxDay} h/day`})});
-  new Set(dates.map(mondayOf)).forEach(m=>{let t=0;for(let n=0;n<7;n++)t+=hrs(code(cellCode(s,addDays(m,n))))+otOf(s,addDays(m,n))/60;if(t>s.maxWeek)v.push({i:null,r:"week",m:`Week of ${lab(m)}: ${t} h > ${s.maxWeek} h`})});
-  let run=0,seen=false;cs.forEach((k,j)=>{if(!k){if(seen)run++}else{if(seen&&run>s.maxGap)v.push({i:dates[j-1],r:"gap",m:`${lab(dates[j-run])} – ${lab(dates[j-1])}: ${run} days off in a row (max ${s.maxGap})`});run=0;if(w(k))seen=true}});
+    if(s.noDouble&&k.covers.length>1)v.push({i,r:"double",m:`${lab(i)}: dubbele dienst (${k.c})`});
+    if(k.covers.some(x=>!s.allowed.includes(x)))v.push({i,r:"schedule",m:`${lab(i)}: ${k.c} niet in toegestane diensten`});
+    if(s.offDays.includes(dowOf(i)))v.push({i,r:"schedule",m:`${lab(i)}: als niet beschikbaar gemarkeerd`});
+    if(j<cs.length-1&&w(cs[j+1])){const rest=cs[j+1].start+24-k.end;if(rest<s.minRest)v.push({i:dates[j+1],r:"rest",m:`${lab(dates[j+1])}: slechts ${rest} u rust na ${lab(i)} (min. ${s.minRest})`})}});
+  dates.forEach((i,j)=>{const ot=otOf(s,i),tot=hrs(cs[j])+ot/60;if(tot>s.maxDay)v.push({i,r:"maxDay",m:`${lab(i)}: ${tot} u${ot?` (incl. ${fmtMin(ot)} overwerk)`:""} > ${s.maxDay} u/dag`})});
+  new Set(dates.map(mondayOf)).forEach(m=>{let t=0;for(let n=0;n<7;n++)t+=hrs(code(cellCode(s,addDays(m,n))))+otOf(s,addDays(m,n))/60;if(t>s.maxWeek)v.push({i:null,r:"week",m:`Week van ${lab(m)}: ${t} u > ${s.maxWeek} u`})});
+  let run=0,seen=false;cs.forEach((k,j)=>{if(!k){if(seen)run++}else{if(seen&&run>s.maxGap)v.push({i:dates[j-1],r:"gap",m:`${lab(dates[j-run])} – ${lab(dates[j-1])}: ${run} vrije dagen achter elkaar (max ${s.maxGap})`});run=0;if(w(k))seen=true}});
   return v;
 }
 const hoursIn=(s,dates)=>dates.reduce((t,i)=>t+hrs(code(cellCode(s,i))),0);
@@ -214,8 +217,10 @@ const hoursIn=(s,dates)=>dates.reduce((t,i)=>t+hrs(code(cellCode(s,i))),0);
 /* ---------- staffing maths ---------- */
 const need=(w,sh)=>Math.max(1,Math.ceil(w.occ/(sh==="N"?w.ratio*1.5:w.ratio)));
 const wardStaff=id=>S.staff.filter(s=>s.ward===id);
-const ROLES=["Nurse","Care assistant","Doctor","Support staff"],ROLEAB={"Nurse":"RN","Care assistant":"CA","Doctor":"Dr","Support staff":"SP"};
-const GRADES={1:"Trainee",2:"Junior",3:"Qualified",4:"Senior",5:"Lead"};
+const ROLES=["Nurse","Care assistant","Doctor","Support staff"],ROLEAB={"Nurse":"VP","Care assistant":"ZA","Doctor":"Arts","Support staff":"OP"};
+const NLV={Holiday:"Vakantie","Day off":"Vrije dag","Shift wish":"Dienstwens","Non-standard":"Afwijkend rooster",Pending:"In behandeling",Approved:"Goedgekeurd",Denied:"Afgewezen",Sent:"Verstuurd",Declined:"Geweigerd",Requested:"Aangevraagd",Confirmed:"Bevestigd",Cancelled:"Geannuleerd",Roster:"Rooster",Overtime:"Overwerk",Nurse:"Verpleegkundige","Care assistant":"Zorgassistent",Doctor:"Arts","Support staff":"Ondersteunend personeel"};
+const nl=x=>NLV[x]||x;
+const GRADES={1:"Leerling",2:"Junior",3:"Gekwalificeerd",4:"Senior",5:"Hoofd"};
 const covers=s=>s.role==="Nurse"||s.role==="Care assistant";
 const isQual=(s,w)=>s.role==="Nurse"&&s.grade>=w.minGrade;
 const coverStaff=id=>wardStaff(id).filter(covers);
@@ -226,7 +231,7 @@ const haveQ=(w,i,sh)=>coverStaff(w.id).filter(s=>isQual(s,w)&&working(s,i,sh)).l
 const qgaps=(w,dates)=>{const g=[];(dates||VD()).filter(i=>i>=todayIso).forEach(i=>base().forEach(({c})=>{const q=haveQ(w,i,c);if(q<(w.minQual||0))g.push({i,c,q,n:w.minQual})}));return g};
 const otOf=(s,i)=>((S.overtime[s.id]||{})[i])||0;
 const otIn=(s,dates)=>dates.reduce((t,i)=>t+otOf(s,i),0);
-const fmtMin=m=>`${Math.floor(m/60)}h${pad(m%60)}`;
+const fmtMin=m=>`${Math.floor(m/60)}u${pad(m%60)}`;
 const gaps=(w,dates)=>{const g=[];(dates||VD()).filter(i=>i>=todayIso).forEach(i=>base().forEach(({c})=>{const h=have(w,i,c),n=need(w,c);if(h<n)g.push({i,c,h,n})}));return g};
 const proj=(w,d)=>Math.max(0,Math.min(w.beds,w.occ+d*(w.adm-w.dis)));
 const pct=(a,b)=>b?Math.round(100*a/b):0;
@@ -237,7 +242,7 @@ const wardName=id=>(S.wards.find(w=>w.id===id)||{name:"?"}).name;
 const staffName=id=>(S.staff.find(s=>s.id===id)||{name:"(removed)"}).name;
 const allViol=()=>S.staff.flatMap(s=>violations(s).map(x=>({...x,s})));
 
-function autofill(wid,dates){
+function autofill(wid,dates,strategy){
   dates=dates||viewDates();
   const w=S.wards.find(x=>x.id===wid),st=coverStaff(wid).filter(s=>!S.locked[s.id]&&!S.lockAll);
   dates.forEach(i=>{if(S.lockPast&&i<todayIso)return;base().forEach(({c})=>{
@@ -245,17 +250,18 @@ function autofill(wid,dates){
     const wish=s=>S.requests.some(r=>r.staff===s.id&&r.type==="Shift wish"&&r.status==="Approved"&&r.shift===c&&r.from<=i&&i<=r.to);
     const together=s=>{const g=S.groups.find(x=>x.id===s.group);return g&&g.together&&S.staff.some(o=>o!==s&&o.group===s.group&&(()=>{const k=code(cellCode(o,i));return k&&k.kind==="work"&&k.covers.includes(c)})())};
     const wk=range(mondayOf(i),addDays(mondayOf(i),6)),win=range(addDays(mondayOf(i),-7),addDays(mondayOf(i),13));
-    const cand=st.filter(s=>!cellCode(s,i)).map(s=>({s,sc:hoursIn(s,wk)-(wish(s)?60:0)-(together(s)?30:0)-(q<mq&&isQual(s,w)?200:0)})).sort((a,b)=>a.sc-b.sc);
+    const cand=st.filter(s=>!cellCode(s,i)).map(s=>({s,sc:(strategy==="kosten"?shiftMarg(s,i,c)/10:hoursIn(s,wk))-(wish(s)?60:0)-(together(s)?30:0)-(q<mq&&isQual(s,w)?200:0)})).sort((a,b)=>a.sc-b.sc);
     for(const {s} of cand){if(h>=n&&q>=mq)break;if(h>=n&&!isQual(s,w))continue;const nv=()=>violations(s,win).filter(v=>v.r!=="gap").length,before=nv();(S.roster[s.id]||(S.roster[s.id]={}))[i]=c;
       if(nv()>before)delete S.roster[s.id][i];else{h++;if(isQual(s,w))q++}}
   })});
 }
-const autofillAll=dates=>S.wards.forEach(w=>autofill(w.id,dates));
+const autofillAll=(dates,strategy)=>S.wards.forEach(w=>autofill(w.id,dates,strategy));
 function initDemo(){rnd=7;S=demo();buildLeave();autofillAll(range(weekIso(0),addDays(weekIso(0),90)));save()}
+function defRate(s){return(({Nurse:[0,21,24,28,32,38],"Care assistant":[0,16,17,18,19,20],Doctor:[0,60,65,70,80,95],"Support staff":[0,17,18,19,20,21]})[s.role]||[0,20,20,20,20,20])[s.grade]||20}
 (function migrate(){if(!S||!S.roster)return;
   Object.keys(S.roster).forEach(id=>{const r=S.roster[id];if(Array.isArray(r)){const o={};r.forEach((c,d)=>{if(c)o[weekIso(d)]=c});S.roster[id]=o}});
   S.locked=S.locked||{};S.lockAll=!!S.lockAll;S.lockPast=!!S.lockPast;
-  S.overtime=S.overtime||{};S.approvals=S.approvals||[];S.extBook=S.extBook||[];
+  S.cost=S.cost||{ot:150,eve:20,night:40,weekend:30};S.staff.forEach(s=>{if(!s.rate)s.rate=defRate(s)});S.contacts=S.contacts||[];S.rooms=S.rooms||[];S.proposals=S.proposals||[];S.dragMode=S.dragMode||"voorstel";S.overtime=S.overtime||{};S.approvals=S.approvals||[];S.extBook=S.extBook||[];
   S.agencies=S.agencies||[{id:"ag1",name:"CarePlus Agency",email:"bookings@careplus.example.org",rate:38}];
   S.warn=S.warn||{occWarn:85,occCrit:95,otMonthH:10,lookahead:7,pendingDays:3};
   S.staff.forEach(s=>{s.role=s.role||"Nurse";s.grade=s.grade||3});S.wards.forEach(w=>{if(w.minQual==null)w.minQual=1;if(!w.minGrade)w.minGrade=3})})();
@@ -274,91 +280,91 @@ function overviewBase(){
   const ag=S.wards.map(w=>({w,g:gaps(w)})),tg=ag.reduce((t,x)=>t+x.g.length,0),viol=allViol(),cl=clashes();
   const pend=S.requests.filter(r=>r.status==="Pending").length,over=S.requests.filter(r=>r.status!=="Denied"&&overCap(r)).length;
   const al=[];
-  S.wards.forEach(w=>{const p=pct(w.occ,w.beds);if(p>=95)al.push(["bad",`${w.name} is at ${p}% occupancy (${w.beds-w.occ} beds free).`]);
-    const f=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(f>0&&p<95)al.push(["warn",`${w.name} is projected to be full by ${DAYS[f]} ${dateOf(f)}.`])});
+  S.wards.forEach(w=>{const p=pct(w.occ,w.beds);if(p>=95)al.push(["bad",`${w.name} zit op ${p}% bezetting (${w.beds-w.occ} bedden vrij).`]);
+    const f=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(f>0&&p<95)al.push(["warn",`${w.name}: verwacht vol op ${DAYS[f]} ${dateOf(f)}.`])});
   ag.forEach(({w,g})=>{if(g.length)al.push([g.length>5?"bad":"warn",`${w.name}: ${g.length} understaffed shift${g.length>1?"s":""} in the roster period (first: ${dayLabel(g[0].i)} ${g[0].c}, ${g[0].h}/${g[0].n}).`])});
   if(viol.length)al.push(["warn",`${viol.length} roster rule violation${viol.length>1?"s":""} — see Staff roster / Report.`]);
   if(pend)al.push(["warn",`${pend} requests waiting for a decision.`]);
   if(over)al.push(["bad",`${over} holiday requests would exceed a holiday-season cap.`]);
   if(cl.size)al.push(["bad",`${cl.size} theatre cases overlap in the same room.`]);
-  if(!al.length)al.push(["ok","No capacity, staffing or scheduling issues detected."]);
+  if(!al.length)al.push(["ok","Geen capaciteits-, personeels- of planningsproblemen gevonden."]);
   const kp=(l,v,t,s)=>`<div class="card kpi"><div class="l">${l}</div><div class="v ${t}">${v}</div><div class="s">${s}</div></div>`;
   return `<div class="grid kpis">
-   ${kp("Bed occupancy",pct(occ,beds)+"%",tone(pct(occ,beds)),`${occ} of ${beds} beds`)}
-   ${kp("Understaffed shifts ("+periodLabel()+")",tg,tg?tg>10?"bad":"warn":"ok",`${S.staff.length} nurses · ${S.wards.length} wards`)}
-   ${kp("Rule violations",viol.length,viol.length?"warn":"ok","in the roster period")}
-   ${kp("Open requests",pend,pend?"warn":"ok",`${S.requests.length} total`)}
-   ${kp("Theatre use ("+DAYS[ui.day]+")",Math.round(S.ors.reduce((t,_,i)=>t+orUtil(i),0)/S.ors.length)+"%",cl.size?"bad":"",`${cl.size} conflicts`)}</div>
-  <div class="grid two"><div class="card"><h2>Warnings</h2><ul class="alerts">${warnList(14)}</ul></div>
-  <div class="card"><h2>Ward status</h2><div class="scroll"><table><tr><th>Ward</th><th>Occupancy</th><th></th><th class="c">Staff</th><th class="c">Gaps</th></tr>
-  ${ag.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c">${wardStaff(w.id).length}</td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td></tr>`}).join("")}</table></div></div></div>`}
+   ${kp("Bedbezetting",pct(occ,beds)+"%",tone(pct(occ,beds)),`${occ} van ${beds} bedden`)}
+   ${kp("Onderbezette diensten ("+periodLabel()+")",tg,tg?tg>10?"bad":"warn":"ok",`${S.staff.length} medewerkers · ${S.wards.length} afdelingen`)}
+   ${kp("Regelovertredingen",viol.length,viol.length?"warn":"ok","in de roosterperiode")}
+   ${kp("Open verzoeken",pend,pend?"warn":"ok",`${S.requests.length} totaal`)}
+   ${kp("OK-bezetting ("+DAYS[ui.day]+")",Math.round(S.ors.reduce((t,_,i)=>t+orUtil(i),0)/S.ors.length)+"%",cl.size?"bad":"",`${cl.size} conflicten`)}</div>
+  <div class="grid two"><div class="card"><h2>Waarschuwingen</h2><ul class="alerts">${warnList(14)}</ul></div>
+  <div class="card"><h2>Afdelingsstatus</h2><div class="scroll"><table><tr><th>Afdeling</th><th>Bezetting</th><th></th><th class="c">Personeel</th><th class="c">Tekorten</th><th>Contact</th></tr>
+  ${ag.map(({w,g})=>{const p=pct(w.occ,w.beds),t=tone(p);return `<tr><td>${esc(w.name)}</td><td>${w.occ}/${w.beds} · ${p}%</td><td><div class="bar"><i style="width:${p}%;background:var(--${t})"></i></div></td><td class="c">${wardStaff(w.id).length}</td><td class="c"><span class="pill p-${g.length?g.length>5?"bad":"warn":"ok"}">${g.length}</span></td><td class="mini">${contactLine(w.id)}</td></tr>`}).join("")}</table></div></div></div>`}
 
 function people(){
   const q=ui.pq.toLowerCase();
   const list=S.staff.filter(s=>(!ui.pw||s.ward===ui.pw)&&(!ui.pr||s.role===ui.pr)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)));
-  return `<div class="tools"><label>Ward <select id="pw"><option value="">All</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.pw===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
-  <label>Role <select id="pr"><option value="">All</option>${ROLES.map(x=>`<option ${ui.pr===x?"selected":""}>${x}</option>`).join("")}</select></label>
-  <label>Group <select id="pg"><option value="">All</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.pg===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
-  <input id="pq" placeholder="Search name or email…" value="${esc(ui.pq)}"><button class="btn pri" data-act="newperson">+ Add person</button>
-  <span class="note" style="margin:0">${list.length} of ${S.staff.length} people · personal data is kept only in this browser</span></div>
+  return `<div class="tools"><label>Afdeling <select id="pw"><option value="">Alle</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.pw===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Functie <select id="pr"><option value="">Alle</option>${ROLES.map(x=>`<option value="${x}" ${ui.pr===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label>
+  <label>Groep <select id="pg"><option value="">Alle</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.pg===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+  <input id="pq" placeholder="Zoek op naam of e-mail…" value="${esc(ui.pq)}"><button class="btn pri" data-act="newperson">+ Persoon toevoegen</button>
+  <span class="note" style="margin:0">${list.length} van ${S.staff.length} personen · persoonsgegevens blijven alleen in deze browser</span></div>
   ${importCard("people")}
   ${ui.editing?personForm():""}
-  <div class="card"><div class="scroll"><table><tr><th>Name</th><th>Role</th><th>Grade</th><th>Ward</th><th>Group</th><th>Email</th><th>Phone</th><th>Limits</th><th class="c">Issues</th><th></th></tr>
-  ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${s.role}</td><td>G${s.grade} ${GRADES[s.grade]}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
-  <td class="mini">≤${s.maxDay} h/day · ≤${s.maxWeek} h/wk · rest ≥${s.minRest} h · gap ≤${s.maxGap} d${s.noDouble?" · no doubles":""}${s.allowed.length<3?" · only "+s.allowed.join("/"):""}${s.offDays.length?" · off "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
-  <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Edit</button></td></tr>`}).join("")}</table></div></div>
-  <div class="card" style="margin-top:14px"><h2>Groups</h2><div class="scroll"><table><tr><th>Name</th><th class="c">Members</th><th>Schedule together</th><th></th></tr>
+  <div class="card"><div class="scroll"><table><tr><th>Naam</th><th>Functie</th><th>Niveau</th><th>Afdeling</th><th>Groep</th><th>E-mail</th><th>Telefoon</th><th>Grenzen</th><th class="c">Problemen</th><th></th></tr>
+  ${list.map(s=>{const n=violations(s).length;return `<tr><td>${esc(s.name)}${s.note?`<div class="mini">${esc(s.note)}</div>`:""}</td><td>${nl(s.role)}</td><td>N${s.grade} ${GRADES[s.grade]}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td>
+  <td class="mini">≤${s.maxDay} u/dag · ≤${s.maxWeek} u/week · rust ≥${s.minRest} u · vrij ≤${s.maxGap} d${s.noDouble?" · geen dubbele":""}${s.allowed.length<3?" · alleen "+s.allowed.join("/"):""}${s.offDays.length?" · vrij "+s.offDays.map(d=>DAYS[d]).join("/"):""}</td>
+  <td class="c">${n?`<span class="pill p-warn">${n}</span>`:"–"}</td><td><button class="btn" data-act="edit" data-s="${s.id}">Bewerken</button></td></tr>`}).join("")}</table></div></div>
+  <div class="card" style="margin-top:14px"><h2>Groepen</h2><div class="scroll"><table><tr><th>Naam</th><th class="c">Leden</th><th>Samen inroosteren</th><th></th></tr>
   ${S.groups.map(g=>`<tr><td><input data-g="name" data-id="${g.id}" value="${esc(g.name)}"></td><td class="c">${S.staff.filter(s=>s.group===g.id).length}</td>
-  <td><label class="chk"><input type="checkbox" data-g="together" data-id="${g.id}" ${g.together?"checked":""}> Auto-fill puts members on the same shift</label></td><td><button class="x" data-act="delgroup" data-id="${g.id}" title="Delete group">×</button></td></tr>`).join("")}</table></div>
-  <form class="form" id="addGroup" style="margin-top:10px"><label>New group<input name="name" required placeholder="e.g. Team D"></label><button class="btn">Add group</button></form></div>`}
+  <td><label class="chk"><input type="checkbox" data-g="together" data-id="${g.id}" ${g.together?"checked":""}> Auto-invullen zet leden in dezelfde dienst</label></td><td><button class="x" data-act="delgroup" data-id="${g.id}" title="Groep verwijderen">×</button></td></tr>`).join("")}</table></div>
+  <form class="form" id="addGroup" style="margin-top:10px"><label>Nieuwe groep<input name="name" required placeholder="bijv. Team D"></label><button class="btn">Groep toevoegen</button></form></div>`}
 
 function personForm(){
-  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",role:"Nurse",grade:3,...S.defaults,allowed:["D","E","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
+  const s=ui.editing==="new"?{id:"",name:"",email:"",phone:"",ward:ui.pw||S.wards[0].id,group:"",role:"Nurse",grade:3,rate:28,...S.defaults,allowed:["D","E","N"],offDays:[],note:""}:S.staff.find(x=>x.id===ui.editing);
   if(!s)return "";
   const n=(k,l,min=0)=>`<label>${l}<input type="number" name="${k}" min="${min}" value="${s[k]}"></label>`;
-  return `<form class="card" id="personForm" style="margin-bottom:14px;border-color:var(--accent)"><h2>${s.id?"Edit "+esc(s.name):"New person"}</h2><div class="fg">
-  <label>Full name<input name="name" required value="${esc(s.name)}"></label><label>Email<input type="email" name="email" value="${esc(s.email)}"></label><label>Phone<input name="phone" value="${esc(s.phone)}"></label>
-  <label>Ward<select name="ward">${S.wards.map(w=>`<option value="${w.id}" ${s.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
-  <label>Role<select name="role">${ROLES.map(x=>`<option ${s.role===x?"selected":""}>${x}</option>`).join("")}</select></label>
-  <label>Grade<select name="grade">${Object.entries(GRADES).map(([g,l])=>`<option value="${g}" ${s.grade==g?"selected":""}>${g} · ${l}</option>`).join("")}</select></label>
-  <label>Group<select name="group"><option value="">— none —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
-  ${n("maxDay","Max hours per day",1)}${n("maxWeek","Max hours per week",1)}${n("minRest","Min rest between shifts (h)")}${n("maxGap","Max days off in a row")}
-  <label class="wide">Rules<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> No double shifts</label></span></label>
-  <label class="wide">Allowed shifts (non-standard schedule)<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Day",E:"Evening",N:"Night"}[c]}</label>`).join("")}</span></label>
-  <label class="wide">Unavailable weekdays<span>${DAYS.map((d,i)=>`<label class="chk"><input type="checkbox" name="off" value="${i}" ${s.offDays.includes(i)?"checked":""}> ${d}</label>`).join("")}</span></label>
-  <label class="wide">Note<textarea name="note">${esc(s.note)}</textarea></label></div>
-  <div class="tools" style="margin:12px 0 0"><button class="btn pri">Save</button><button type="button" class="btn" data-act="cancel">Cancel</button>${s.id?`<button type="button" class="btn" data-act="delperson" data-s="${s.id}" style="color:var(--bad)">Delete person</button>`:""}</div></form>`}
+  return `<form class="card" id="personForm" style="margin-bottom:14px;border-color:var(--accent)"><h2>${s.id?"Bewerk "+esc(s.name):"Nieuwe persoon"}</h2><div class="fg">
+  <label>Volledige naam<input name="name" required value="${esc(s.name)}"></label><label>E-mail<input type="email" name="email" value="${esc(s.email)}"></label><label>Telefoon<input name="phone" value="${esc(s.phone)}"></label>
+  <label>Afdeling<select name="ward">${S.wards.map(w=>`<option value="${w.id}" ${s.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Functie<select name="role">${ROLES.map(x=>`<option value="${x}" ${s.role===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label>
+  <label>Niveau<select name="grade">${Object.entries(GRADES).map(([g,l])=>`<option value="${g}" ${s.grade==g?"selected":""}>${g} · ${l}</option>`).join("")}</select></label>
+  <label>Groep<select name="group"><option value="">— geen —</option>${S.groups.map(g=>`<option value="${g.id}" ${s.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+  ${n("rate","Uurtarief (€)",1)}${n("maxDay","Max. uren per dag",1)}${n("maxWeek","Max. uren per week",1)}${n("minRest","Min. rust tussen diensten (u)")}${n("maxGap","Max. vrije dagen achter elkaar")}
+  <label class="wide">Regels<span><label class="chk"><input type="checkbox" name="noDouble" ${s.noDouble?"checked":""}> Geen dubbele diensten</label></span></label>
+  <label class="wide">Toegestane diensten (afwijkend rooster)<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="allowed" value="${c}" ${s.allowed.includes(c)?"checked":""}> ${{D:"Dag",E:"Avond",N:"Nacht"}[c]}</label>`).join("")}</span></label>
+  <label class="wide">Niet beschikbare weekdagen<span>${DAYS.map((d,i)=>`<label class="chk"><input type="checkbox" name="off" value="${i}" ${s.offDays.includes(i)?"checked":""}> ${d}</label>`).join("")}</span></label>
+  <label class="wide">Notitie<textarea name="note">${esc(s.note)}</textarea></label></div>
+  <div class="tools" style="margin:12px 0 0"><button class="btn pri">Opslaan</button><button type="button" class="btn" data-act="cancel">Annuleren</button>${s.id?`<button type="button" class="btn" data-act="delperson" data-s="${s.id}" style="color:var(--bad)">Persoon verwijderen</button>`:""}</div></form>`}
 
 function requests(){
   const list=S.requests.filter(r=>!ui.rs||r.status===ui.rs).sort((a,b)=>a.from.localeCompare(b.from));
   const se=S.seasons.find(x=>x.id===ui.season)||S.seasons[0];
-  return importCard("requests")+`<div class="card"><h2>Holiday seasons</h2>
-  <div class="tools"><label>Season <select id="seasonSel">${S.seasons.map(x=>`<option value="${x.id}" ${x.id===se.id?"selected":""}>${esc(x.name)} (${fmt(x.from)} – ${fmt(x.to)})</option>`).join("")}</select></label>
-  <span class="note" style="margin:0">Cap: at most ${se.cap}% of a ward's staff on leave on the same day. Pending requests count as demand.</span></div>${seasonView(se)}
-  <form class="form" id="addSeason" style="margin-top:12px"><label>Season name<input name="name" required></label><label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label>
-  <label>Max % off<input type="number" name="cap" min="5" max="100" value="25"></label><button class="btn">Add season</button>${S.seasons.length>1?`<button type="button" class="btn" data-act="delseason" data-id="${se.id}">Delete selected</button>`:""}</form></div>
-  <div class="card" style="margin-top:14px"><h2>Requests & wishlist</h2>
-  <div class="tools"><label>Status <select id="rs"><option value="">All</option>${["Pending","Approved","Denied"].map(x=>`<option ${ui.rs===x?"selected":""}>${x}</option>`).join("")}</select></label></div>
-  <div class="scroll"><table><tr><th>Person</th><th>Type</th><th>From – to</th><th class="c">Wish #</th><th>Details</th><th>Status</th><th></th></tr>
-  ${list.map(r=>`<tr><td>${esc(staffName(r.staff))}<div class="mini">${esc(wardName((S.staff.find(s=>s.id===r.staff)||{}).ward))}</div></td><td>${r.type}</td><td>${fmt(r.from)} – ${fmt(r.to)}</td><td class="c">${r.type==="Holiday"?r.prio:""}</td>
-  <td class="mini" style="white-space:normal">${r.shift?"Shift "+r.shift+" ":""}${esc(r.note)}</td>
-  <td><span class="pill p-${r.status==="Approved"?"ok":r.status==="Denied"?"bad":"warn"}">${r.status}</span>${r.status!=="Denied"&&overCap(r)?` <span class="pill p-bad" title="Approving would exceed the season cap">over cap</span>`:""}</td>
-  <td><button class="btn" data-act="req" data-v="Approved" data-r="${r.id}">Approve</button> <button class="btn" data-act="req" data-v="Denied" data-r="${r.id}">Deny</button> <button class="x" data-act="req" data-v="del" data-r="${r.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">No requests.</td></tr>`}</table></div>
-  <form class="form" id="addReq" style="margin-top:12px"><label>Person<select name="staff">${S.staff.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>
-  <label>Type<select name="type"><option>Holiday</option><option>Day off</option><option>Shift wish</option><option>Non-standard</option></select></label>
-  <label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label>
-  <label>Wish # (1 = top)<input type="number" name="prio" min="1" max="5" value="1"></label>
-  <label>Shift (for shift wish)<select name="shift"><option value="">—</option><option>D</option><option>E</option><option>N</option></select></label>
-  <label>Note<input name="note" placeholder="optional"></label><button class="btn pri">Add request</button></form>
-  <p class="note">Approved <b>Holiday</b> and <b>Day off</b> requests appear in the roster as H / R, count as absence and block auto-fill. Approved <b>Shift wishes</b> are preferred by auto-fill. <b>Non-standard</b> requests are recorded as notes; to enforce them, set allowed shifts / unavailable days on the person.</p></div>`}
+  return importCard("requests")+`<div class="card"><h2>Vakantieseizoenen</h2>
+  <div class="tools"><label>Seizoen <select id="seasonSel">${S.seasons.map(x=>`<option value="${x.id}" ${x.id===se.id?"selected":""}>${esc(x.name)} (${fmt(x.from)} – ${fmt(x.to)})</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">Limiet: maximaal ${se.cap}% van het personeel van een afdeling tegelijk met verlof. Verzoeken in behandeling tellen als vraag.</span></div>${seasonView(se)}
+  <form class="form" id="addSeason" style="margin-top:12px"><label>Naam seizoen<input name="name" required></label><label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label>
+  <label>Max. % vrij<input type="number" name="cap" min="5" max="100" value="25"></label><button class="btn">Seizoen toevoegen</button>${S.seasons.length>1?`<button type="button" class="btn" data-act="delseason" data-id="${se.id}">Geselecteerde verwijderen</button>`:""}</form></div>
+  <div class="card" style="margin-top:14px"><h2>Verzoeken & wensenlijst</h2>
+  <div class="tools"><label>Status <select id="rs"><option value="">Alle</option>${["Pending","Approved","Denied"].map(x=>`<option value="${x}" ${ui.rs===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label></div>
+  <div class="scroll"><table><tr><th>Persoon</th><th>Soort</th><th>Van – tot</th><th class="c">Wens #</th><th>Details</th><th>Status</th><th></th></tr>
+  ${list.map(r=>`<tr><td>${esc(staffName(r.staff))}<div class="mini">${esc(wardName((S.staff.find(s=>s.id===r.staff)||{}).ward))}</div></td><td>${nl(r.type)}</td><td>${fmt(r.from)} – ${fmt(r.to)}</td><td class="c">${r.type==="Holiday"?r.prio:""}</td>
+  <td class="mini" style="white-space:normal">${r.shift?"Dienst "+r.shift+" ":""}${esc(r.note)}</td>
+  <td><span class="pill p-${r.status==="Approved"?"ok":r.status==="Denied"?"bad":"warn"}">${nl(r.status)}</span>${r.status!=="Denied"&&overCap(r)?` <span class="pill p-bad" title="Goedkeuren overschrijdt het seizoenslimiet">boven limiet</span>`:""}</td>
+  <td><button class="btn" data-act="req" data-v="Approved" data-r="${r.id}">Goedkeuren</button> <button class="btn" data-act="req" data-v="Denied" data-r="${r.id}">Afwijzen</button> <button class="x" data-act="req" data-v="del" data-r="${r.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">Geen verzoeken.</td></tr>`}</table></div>
+  <form class="form" id="addReq" style="margin-top:12px"><label>Persoon<select name="staff">${S.staff.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("")}</select></label>
+  <label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
+  <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label>
+  <label>Wens # (1 = hoogste)<input type="number" name="prio" min="1" max="5" value="1"></label>
+  <label>Dienst (bij dienstwens)<select name="shift"><option value="">—</option><option>D</option><option>E</option><option>N</option></select></label>
+  <label>Notitie<input name="note" placeholder="optioneel"></label><button class="btn pri">Verzoek toevoegen</button></form>
+  <p class="note">Goedgekeurde <b>vakantie</b> en <b>vrije dagen</b> staan in het rooster als H / R, tellen als afwezigheid en blokkeren auto-invullen. Goedgekeurde <b>dienstwensen</b> krijgen voorrang bij auto-invullen. <b>Afwijkende roosters</b> worden als notitie vastgelegd; stel bij de persoon toegestane diensten of niet-beschikbare dagen in om ze af te dwingen.</p></div>`}
 
 function seasonView(se){
   const days=range(se.from,se.to);
-  return `<div class="scroll"><table><tr><th>Ward</th><th class="c">Staff</th><th class="c">Cap</th><th class="c">Peak approved</th><th class="c">Peak incl. pending</th><th></th>${days.map(i=>`<th class="hm" title="${fmt(i)}">${+i.slice(8)}</th>`).join("")}</tr>
+  return `<div class="scroll"><table><tr><th>Afdeling</th><th class="c">Personeel</th><th class="c">Limiet</th><th class="c">Piek goedgekeurd</th><th class="c">Piek incl. aangevraagd</th><th></th>${days.map(i=>`<th class="hm" title="${fmt(i)}">${+i.slice(8)}</th>`).join("")}</tr>
   ${S.wards.map(w=>{const cap=capOf(w.id,se);const a=days.map(i=>onLeave(w.id,i,["Approved"])),b=days.map(i=>onLeave(w.id,i,["Approved","Pending"]));
   const pa=Math.max(0,...a),pb=Math.max(0,...b),t=pb>cap?"bad":pb===cap?"warn":"ok";
-  return `<tr><td>${esc(w.name)}</td><td class="c">${wardStaff(w.id).length}</td><td class="c">${cap}</td><td class="c">${pa}</td><td class="c">${pb}</td><td><span class="pill p-${t}">${t==="bad"?"over cap":t==="warn"?"at cap":"ok"}</span></td>
-  ${b.map((n,k)=>`<td class="hm ${n>cap?"h-bad":n===cap&&n?"h-warn":n?"h-ok":""}" title="${fmt(days[k])}: ${a[k]} approved, ${n-a[k]} pending">${n||""}</td>`).join("")}</tr>`}).join("")}</table></div>`}
+  return `<tr><td>${esc(w.name)}</td><td class="c">${wardStaff(w.id).length}</td><td class="c">${cap}</td><td class="c">${pa}</td><td class="c">${pb}</td><td><span class="pill p-${t}">${t==="bad"?"boven limiet":t==="warn"?"op limiet":"ok"}</span></td>
+  ${b.map((n,k)=>`<td class="hm ${n>cap?"h-bad":n===cap&&n?"h-warn":n?"h-ok":""}" title="${fmt(days[k])}: ${a[k]} goedgekeurd, ${n-a[k]} aangevraagd">${n||""}</td>`).join("")}</tr>`}).join("")}</table></div>`}
 
 function roster(){
   const w=S.wards.find(x=>x.id===ui.ward),dates=viewDates(),V=ui.view;
@@ -367,50 +373,58 @@ function roster(){
   const vm=new Map(st.map(s=>[s,violations(s)]));
   const cls=i=>(dowOf(i)>=5?"we ":"")+(i===todayIso?"today ":"");
   const mh=V==="month"||V==="quarter"?(()=>{const g=[];dates.forEach(i=>{const k=i.slice(0,7);if(g.length&&g[g.length-1].k===k)g[g.length-1].n++;else g.push({k,n:1,i})});
-    return `<tr><th class="nm"></th>${g.map(x=>`<th colspan="${x.n}">${new Date(x.i+"T00:00:00").toLocaleDateString(undefined,{month:"short",year:"numeric"})}</th>`).join("")}</tr>`})():"";
+    return `<tr><th class="nm"></th>${g.map(x=>`<th colspan="${x.n}">${new Date(x.i+"T00:00:00").toLocaleDateString("nl-NL",{month:"short",year:"numeric"})}</th>`).join("")}</tr>`})():"";
   const hd=dates.map(i=>`<th class="${cls(i)}" style="min-width:${px}px" title="${fmt(i)}">${V==="day"||V==="week"?DAYS[dowOf(i)]+" "+(+i.slice(8)):V==="month"?(+i.slice(8)):(px>=11&&(+i.slice(8)===1||dowOf(i)===0)?+i.slice(8):"")}</th>`).join("");
+  const PS=propStyle(),SC=!!ui.showCost,SG={};(ui.opt||[]).forEach(o=>{if(o.kind==="swap")o.ed.filter(e=>!e.to).forEach(e=>SG[e.s+"|"+e.i]=1)});
   const rows=st.map(s=>{const vs=vm.get(s),lockedRow=S.locked[s.id];
-    return `<tr><td class="nm" title="${esc(vs.map(v=>v.m).join("\n"))}"><span data-act="lockrow" data-s="${s.id}" style="cursor:pointer" title="Lock / unlock this person">${lockedRow?"🔒":"🔓"}</span> ${esc(s.name)} <span class="mini">${ROLEAB[s.role]}${s.grade} · ${hoursIn(s,dates)}h${otIn(s,dates)?` · OT ${fmtMin(otIn(s,dates))}`:""}</span>${vs.length?` <span class="pill p-warn" style="padding:0 6px">⚠${vs.length}</span>`:""}</td>
+    return `<tr><td class="nm" title="${esc(vs.map(v=>v.m).join("\n"))}"><span data-act="lockrow" data-s="${s.id}" style="cursor:pointer" title="Persoon vergrendelen / ontgrendelen">${lockedRow?"🔒":"🔓"}</span> ${esc(s.name)} <span class="mini">${ROLEAB[s.role]}${s.grade} · ${hoursIn(s,dates)}u${otIn(s,dates)?` · OW ${fmtMin(otIn(s,dates))}`:""}${SC?` · ${eur(costOf(s,dates).total)}`:""}</span>${vs.length?` <span class="pill p-warn" style="padding:0 6px">⚠${vs.length}</span>`:""}</td>
     ${dates.map(i=>{const lv=leaveAt(s,i),c=lv||(S.roster[s.id]||{})[i]||"",k=code(c),lk=!lv&&isLocked(s,i),bad=!lv&&vs.some(x=>x.i===i);
-      const ot=otOf(s,i),tip=(bad?vs.filter(x=>x.i===i).map(x=>x.m).join("; "):(lv?"Approved leave":k?k.label:""))+(ot?` · overtime ${fmtMin(ot)}`:"");
-      return `<td class="rc ${cls(i)}${ot?"ot ":""}${lv?"lv ":""}${lk?"lk ":""}${bad?"bad":""}" data-s="${s.id}" data-i="${i}" ${c&&!lv&&!lk?'draggable="true"':""} title="${esc(tip)}" style="min-width:${px}px;${cstyle(k)}">${showTxt?esc(c):""}</td>`}).join("")}</tr>`}).join("");
-  const cov=base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Cover ${esc(label)} (need ${need(w,c)})</td>${dates.map(i=>{const h=have(w,i,c),n=need(w,c),x=extN(w,i,c,"count");return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}${x?" ex":""}" title="${fmt(i)} ${esc(label)}: ${h}/${n}${x?` (incl. ${x} external)`:""}">${showTxt?`${h}/${n}`:h<n&&(i>=todayIso||h)?"!":""}</td>`}).join("")}</tr>`).join("")
-   +base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Qualified ${esc(label)} (G${w.minGrade}+, need ${w.minQual})</td>${dates.map(i=>{const q=haveQ(w,i,c);return `<td class="cv ${q>=w.minQual?"ok":i<todayIso&&!q?"":"no"}" title="${fmt(i)} qualified ${esc(label)}: ${q}/${w.minQual}">${showTxt?q:q<w.minQual&&(i>=todayIso||q)?"!":""}</td>`}).join("")}</tr>`).join("");
-  const seg=[["day","Day"],["week","Week"],["month","Month"],["quarter","3 months"]].map(([k,l])=>`<button class="btn ${V===k?"on":""}" data-act="view" data-v="${k}">${l}</button>`).join("");
+      const ot=otOf(s,i),pr=PS[s.id+"|"+i],tip=(pr?"Voorstel: "+pr+" · ":"")+(bad?vs.filter(x=>x.i===i).map(x=>x.m).join("; "):(lv?"Goedgekeurd verlof":k?k.label:""))+(ot?` · overwerk ${fmtMin(ot)}`:"")+(k&&k.kind==="work"?` · kosten ${eur(shiftMarg(s,i,c))}`:"")+(SG[s.id+"|"+i]?" · goedkoper in te vullen":"");
+      return `<td class="rc ${cls(i)}${SG[s.id+"|"+i]?"sug ":""}${pr?"prop ":""}${ot?"ot ":""}${lv?"lv ":""}${lk?"lk ":""}${bad?"bad":""}" data-s="${s.id}" data-i="${i}" ${c&&!lv&&!lk?'draggable="true"':""} title="${esc(tip)}" style="min-width:${px}px;${cstyle(k)}">${showTxt?(SC&&k&&k.kind==="work"&&!lv?Math.round(shiftMarg(s,i,c)):esc(c)):""}</td>`}).join("")}</tr>`}).join("");
+  const cov=base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Bezetting ${esc(label)} (nodig ${need(w,c)})</td>${dates.map(i=>{const h=have(w,i,c),n=need(w,c),x=extN(w,i,c,"count");return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}${x?" ex":""}" title="${fmt(i)} ${esc(label)}: ${h}/${n}${x?` (incl. ${x} extern)`:""}">${showTxt?`${h}/${n}`:h<n&&(i>=todayIso||h)?"!":""}</td>`}).join("")}</tr>`).join("")
+   +base().map(({c,label})=>`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Gekwalificeerd ${esc(label)} (N${w.minGrade}+, nodig ${w.minQual})</td>${dates.map(i=>{const q=haveQ(w,i,c);return `<td class="cv ${q>=w.minQual?"ok":i<todayIso&&!q?"":"no"}" title="${fmt(i)} gekwalificeerd ${esc(label)}: ${q}/${w.minQual}">${showTxt?q:q<w.minQual&&(i>=todayIso||q)?"!":""}</td>`}).join("")}</tr>`).join("");
+  const costRow=`<tr><td class="nm" style="height:20px;font-size:11px;color:var(--mute)">Kosten per dag (afdeling)</td>${dates.map(i=>{let t=wardStaff(w.id).reduce((a,s)=>{const c=cellCode(s,i),k=code(c);return a+(k&&k.kind==="work"?shiftMarg(s,i,c):0)+otOf(s,i)/60*s.rate*CR().ot/100},0);
+    t+=S.extBook.filter(b=>b.ward===w.id&&b.date===i&&b.status!=="Cancelled").reduce((a,b)=>a+b.count*shiftHrs(b.shift)*extRate(b),0);
+    return `<td class="cv" title="${fmt(i)}: ${eur(t)}" style="background:var(--accent-s);color:var(--accent)">${showTxt?(px>=50?Math.round(t):(t/1000).toFixed(1)+"k"):""}</td>`}).join("")}</tr>`;
+  const seg=[["day","Dag"],["week","Week"],["month","Maand"],["quarter","3 maanden"]].map(([k,l])=>`<button class="btn ${V===k?"on":""}" data-act="view" data-v="${k}">${l}</button>`).join("");
   return `<div class="tools"><span class="seg">${seg}</span>
-  <span class="seg"><button class="btn" data-act="nav" data-n="-1">◀</button><button class="btn" data-act="nav" data-n="0">Today</button><button class="btn" data-act="nav" data-n="1">▶</button></span><b>${periodLabel()}</b>
-  <label>Ward <select id="wardSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===ui.ward?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
-  <label>Role <select id="roleSel"><option value="">All</option>${ROLES.map(x=>`<option ${ui.role===x?"selected":""}>${x}</option>`).join("")}</select></label>
-  <label>Group <select id="groupSel"><option value="">All</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label></div>
-  <div class="tools"><button class="btn ${S.lockAll?"on":""}" data-act="lockall" style="${S.lockAll?"background:var(--bad);color:#fff;border-color:var(--bad)":""}">${S.lockAll?"🔒 Roster locked":"🔓 Roster editable"}</button>
-  <label class="chk"><input type="checkbox" data-lk="past" ${S.lockPast?"checked":""}> Lock past days</label>
-  <button class="btn pri" data-act="autofill">Auto-fill ${V==="day"?"day":"period"}</button><button class="btn" data-act="clearward">Clear unlocked</button><button class="btn" data-act="sendroster">Send for approval</button><button class="btn" data-tab="external">External staff</button>
-  <span class="note" style="margin:0">${esc(ui.msg||"Drag a shift to another day or person (Shift = copy, dropping on a filled cell swaps). Click a cell to choose a code. 🔒 locks one person.")}</span></div>
-  <div class="rwrap"><table class="rt"><thead>${mh}<tr class="h2"><th class="nm">Nurse · hours in period</th>${hd}</tr></thead><tbody>${rows||`<tr><td class="nm">No staff</td></tr>`}${cov}</tbody></table></div>
-  <p class="note">${w.occ} patients: 1 nurse per ${w.ratio} (day/evening), per ${w.ratio*1.5} (night). Red outline = rule violation (hover). Locked people and days are skipped by auto-fill. Add people in the People tab.</p>`}
+  <span class="seg"><button class="btn" data-act="nav" data-n="-1">◀</button><button class="btn" data-act="nav" data-n="0">Vandaag</button><button class="btn" data-act="nav" data-n="1">▶</button></span><b>${periodLabel()}</b>
+  <label>Afdeling <select id="wardSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===ui.ward?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <label>Functie <select id="roleSel"><option value="">Alle</option>${ROLES.map(x=>`<option value="${x}" ${ui.role===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label>
+  <label>Groep <select id="groupSel"><option value="">Alle</option>${S.groups.map(g=>`<option value="${g.id}" ${ui.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label></div>
+  <div class="tools"><button class="btn ${S.lockAll?"on":""}" data-act="lockall" style="${S.lockAll?"background:var(--bad);color:#fff;border-color:var(--bad)":""}">${S.lockAll?"🔒 Rooster vergrendeld":"🔓 Rooster bewerkbaar"}</button>
+  <label class="chk"><input type="checkbox" data-lk="past" ${S.lockPast?"checked":""}> Verleden vergrendelen</label>
+  <label class="chk"><input type="checkbox" data-sc="1" ${ui.showCost?"checked":""}> Toon kosten</label>
+  <label>Slepen <select id="dragMode"><option value="voorstel" ${S.dragMode==="voorstel"?"selected":""}>Als voorstel (wijzigingslijst)</option><option value="direct" ${S.dragMode==="direct"?"selected":""}>Direct toepassen</option></select></label>
+  <button class="btn pri" data-act="autofill">Auto-invullen (${V==="day"?"dag":"periode"})</button><button class="btn" data-act="clearward">Ontgrendelde wissen</button><button class="btn" data-act="sendroster">Ter goedkeuring versturen</button><button class="btn" data-act="pdfroster">PDF</button><button class="btn" data-tab="external">Externe medewerkers</button>
+  <span class="note" style="margin:0" id="rostermsg">${esc(ui.msg||"Sleep een dienst naar een andere dag of persoon (Shift = kopiëren, neerzetten op een gevulde cel = wisselen). Klik op een cel voor een code. 🔒 vergrendelt één persoon.")}</span></div>
+  <div class="rwrap"><table class="rt"><thead>${mh}<tr class="h2"><th class="nm">Medewerker · uren in periode</th>${hd}</tr></thead><tbody>${rows||`<tr><td class="nm">Geen personeel</td></tr>`}${cov}${costRow}</tbody></table></div>
+  ${proposalCard()}
+  ${roosterOpt()}
+  <p class="note">${w.occ} patiënten: 1 verpleegkundige per ${w.ratio} (dag/avond), per ${w.ratio*1.5} (nacht). Rode rand = regelovertreding (hover). Vergrendelde personen en dagen worden overgeslagen. Voeg mensen toe op het tabblad Personeel.</p>`}
 
-function warnCard(){const W=S.warn;return `<div class="card" style="margin-bottom:14px"><h2>Warning thresholds</h2><div class="fg">
-  ${[["occWarn","Occupancy warning (%)"],["occCrit","Occupancy critical (%)"],["otMonthH","Overtime limit per person per month (h)"],["lookahead","Look-ahead for staffing gaps (days)"],["pendingDays","Unanswered approvals warn after (days)"]].map(([k,l])=>`<label>${l}<input type="number" data-warn="${k}" value="${W[k]}"></label>`).join("")}</div>
-  <p class="note">Warnings appear on the Overview and in the bell at the top. A staffing or qualification gap within 2 days is critical.</p></div>`}
+function warnCard(){const W=S.warn;return `<div class="card" style="margin-bottom:14px"><h2>Waarschuwingsgrenzen</h2><div class="fg">
+  ${[["occWarn","Bezetting waarschuwing (%)"],["occCrit","Bezetting kritiek (%)"],["otMonthH","Overwerklimiet per persoon per maand (u)"],["lookahead","Vooruitblik personeelstekorten (dagen)"],["pendingDays","Onbeantwoorde goedkeuringen waarschuwen na (dagen)"]].map(([k,l])=>`<label>${l}<input type="number" data-warn="${k}" value="${W[k]}"></label>`).join("")}</div>
+  <p class="note">Waarschuwingen staan op het Overzicht en bij de bel bovenaan. Een personeels- of kwalificatietekort binnen 2 dagen is kritiek.</p></div>`}
 function rules(){
   const vc={};allViol().forEach(v=>vc[v.r]=(vc[v.r]||0)+1);const d=S.defaults;
-  return warnCard()+`<div class="card"><h2>Default limits for new people</h2><div class="fg">
-  ${[["maxDay","Max hours per day"],["maxWeek","Max hours per week"],["minRest","Min rest between shifts (h)"],["maxGap","Max days off in a row"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
-  <label>Double shifts<span><label class="chk"><input type="checkbox" data-def="noDouble" ${d.noDouble?"checked":""}> Not allowed</label></span></label></div>
-  <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Apply defaults to everyone</button><span class="note" style="margin:0">Overwrites the four limits and the double-shift setting for all ${S.staff.length} people.</span></div></div>
-  <div class="card" style="margin-top:14px"><h2>Rules checked on every roster</h2><table><tr><th>Rule</th><th>Where it comes from</th><th class="c">Violations now</th></tr>
-  ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Person: min rest. Uses start/end times of the codes.",maxDay:"Person: max hours/day vs. hours of the code.",week:"Person: max hours/week.",gap:"Person: max days off in a row (leave days don't count).",double:"Person: no double shifts + code 'covers' more than one shift.",schedule:"Person: allowed shifts and unavailable weekdays."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
-  <div class="card" style="margin-top:14px"><h2>Shift & custom codes</h2><div class="scroll"><table><tr><th>Code</th><th>Label</th><th>Type</th><th>Time / credit</th><th>Hours</th><th>Covers shift</th><th>Rule effect</th><th></th></tr>
-  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Work":"Absence"}</td><td>${k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":k.credit+" h credited"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"none (no ward cover)":"–"}</td>
-  <td class="mini" style="white-space:normal">${k.kind==="absence"?"Blocks auto-fill; no ward cover; "+(LEAVECODE.Holiday===k.c?"set by approved Holiday requests":LEAVECODE["Day off"]===k.c?"set by approved Day-off requests":"set manually"):`Counts ${hrs(k)} h toward day/week limits${k.covers.length>1?"; flagged as double shift":""}`}</td>
-  <td>${k.builtin?`<span class="mini">built-in</span>`:`<button class="x" data-act="delcode" data-c="${esc(k.c)}">×</button>`}</td></tr>`).join("")}</table></div>
-  <form class="form" id="addCode" style="margin-top:12px"><label>Code<input name="c" maxlength="3" required style="width:70px"></label><label>Label<input name="label" required></label>
-  <label>Type<select name="kind"><option value="work">Work</option><option value="absence">Absence</option></select></label>
-  <label>Start (h)<input type="number" name="start" min="0" max="23" value="9" style="width:70px"></label><label>End (h)<input type="number" name="end" min="1" max="36" value="17" style="width:70px"></label>
-  <label>Credit h (absence)<input type="number" name="credit" min="0" value="8" style="width:80px"></label>
-  <label>Covers<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="covers" value="${c}"> ${c}</label>`).join("")}</span></label>
-  <label>Colour<input type="color" name="color" value="#2a9bbd"></label><button class="btn pri">Add code</button></form>
-  <p class="note">Work times use a 24 h clock; end above 24 means the next morning (night shift 23→31). 'Covers' decides which required shift the code fills; covering two shifts counts as a double shift.</p></div>`}
+  return warnCard()+`<div class="card"><h2>Standaardgrenzen voor nieuwe personen</h2><div class="fg">
+  ${[["maxDay","Max. uren per dag"],["maxWeek","Max. uren per week"],["minRest","Min. rust tussen diensten (u)"],["maxGap","Max. vrije dagen achter elkaar"]].map(([k,l])=>`<label>${l}<input type="number" data-def="${k}" value="${d[k]}"></label>`).join("")}
+  <label>Dubbele diensten<span><label class="chk"><input type="checkbox" data-def="noDouble" ${d.noDouble?"checked":""}> Niet toegestaan</label></span></label></div>
+  <div class="tools" style="margin-top:10px"><button class="btn" data-act="applydef">Standaard toepassen op iedereen</button><span class="note" style="margin:0">Overschrijft de vier grenzen en de instelling voor dubbele diensten voor alle ${S.staff.length} personen.</span></div></div>
+  <div class="card" style="margin-top:14px"><h2>Regels die bij elk rooster worden gecontroleerd</h2><table><tr><th>Regel</th><th>Herkomst</th><th class="c">Overtredingen nu</th></tr>
+  ${Object.entries(RULES).map(([k,l])=>`<tr><td>${l}</td><td class="mini">${{rest:"Persoon: min. rust. Gebruikt begin-/eindtijden van de codes.",maxDay:"Persoon: max. uren/dag t.o.v. uren van de code.",week:"Persoon: max. uren/week.",gap:"Persoon: max. vrije dagen achter elkaar (verlofdagen tellen niet).",double:"Persoon: geen dubbele diensten + code 'dekt' meer dan één dienst.",schedule:"Persoon: toegestane diensten en niet-beschikbare weekdagen."}[k]}</td><td class="c">${vc[k]||0}</td></tr>`).join("")}</table></div>
+  <div class="card" style="margin-top:14px"><h2>Dienst- en eigen codes</h2><div class="scroll"><table><tr><th>Code</th><th>Omschrijving</th><th>Soort</th><th>Tijd / tegoed</th><th>Uren</th><th>Dekt dienst</th><th>Regeleffect</th><th></th></tr>
+  ${codeDefs().map(k=>`<tr><td><span class="pill" style="${cstyle(k)}">${esc(k.c)}</span></td><td>${esc(k.label)}</td><td>${k.kind==="work"?"Werk":"Afwezigheid"}</td><td>${k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":k.credit+" u tegoed"}</td><td>${hrs(k)||"–"}</td><td>${k.kind==="work"?k.covers.join(", ")||"geen (geen afdelingsdekking)":"–"}</td>
+  <td class="mini" style="white-space:normal">${k.kind==="absence"?"Blokkeert auto-invullen; geen afdelingsdekking; "+(LEAVECODE.Holiday===k.c?"gezet door goedgekeurde vakantieverzoeken":LEAVECODE["Day off"]===k.c?"gezet door goedgekeurde verzoeken om vrije dag":"handmatig gezet"):`Telt ${hrs(k)} u mee voor dag-/weekgrenzen${k.covers.length>1?"; geldt als dubbele dienst":""}`}</td>
+  <td>${k.builtin?`<span class="mini">standaard</span>`:`<button class="x" data-act="delcode" data-c="${esc(k.c)}">×</button>`}</td></tr>`).join("")}</table></div>
+  <form class="form" id="addCode" style="margin-top:12px"><label>Code<input name="c" maxlength="3" required style="width:70px"></label><label>Omschrijving<input name="label" required></label>
+  <label>Soort<select name="kind"><option value="work">Werk</option><option value="absence">Afwezigheid</option></select></label>
+  <label>Start (u)<input type="number" name="start" min="0" max="23" value="9" style="width:70px"></label><label>Einde (u)<input type="number" name="end" min="1" max="36" value="17" style="width:70px"></label>
+  <label>Tegoed u (afwezigheid)<input type="number" name="credit" min="0" value="8" style="width:80px"></label>
+  <label>Dekt<span>${["D","E","N"].map(c=>`<label class="chk"><input type="checkbox" name="covers" value="${c}"> ${c}</label>`).join("")}</span></label>
+  <label>Kleur<input type="color" name="color" value="#2a9bbd"></label><button class="btn pri">Code toevoegen</button></form>
+  <p class="note">Werktijden gebruiken een 24-uursklok; einde boven 24 betekent de volgende ochtend (nachtdienst 23→31). 'Dekt' bepaalt welke vereiste dienst de code vult; twee diensten dekken telt als dubbele dienst.</p></div>`}
 
 function report(){
   const R=ui.rep,sec=R.secs,wards=S.wards.filter(w=>!R.ward||w.id===R.ward);
@@ -424,29 +438,56 @@ function report(){
   const reqHave=wards.reduce((t,w)=>t+dts.reduce((x,i)=>x+base().reduce((y,b)=>y+Math.min(have(w,i,b.c),need(w,b.c)),0),0),0);
   const hoursT=st.reduce((t,s)=>t+hoursIn(s,dts),0),leaveD=st.reduce((t,s)=>t+dts.filter(i=>leaveAt(s,i)).length,0);
   const kp=(l,v)=>`<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`;
-  return `<div class="tools no-print"><label>Ward <select data-rep="ward"><option value="">All wards</option>${S.wards.map(w=>`<option value="${w.id}" ${R.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
-  <label>Group <select data-rep="group"><option value="">All groups</option>${S.groups.map(g=>`<option value="${g.id}" ${R.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
-  ${[["kpi","Counters"],["period","Planning period"],["wards","Wards"],["staff","People"],["leave","Requests"],["seasons","Seasons"],["viol","Violations"]].map(([k,l])=>`<label class="chk"><input type="checkbox" data-sec="${k}" ${sec[k]?"checked":""}> ${l}</label>`).join("")}
-  <button class="btn pri" data-act="print">Print</button><button class="btn" data-act="copyrep">Copy as text</button><span class="note" id="repmsg" style="margin:0"></span></div>
-  <div id="reportBody"><h2 style="margin:0 0 4px">Resource planning report</h2><div class="mini" style="margin-bottom:12px">Generated ${new Date().toLocaleDateString()} · ${R.ward?esc(wardName(R.ward)):"All wards"} · ${R.group?esc(groupName(R.group)):"All groups"} · ${S.model}-shift model · roster period ${periodLabel()}</div>
-  ${sec.kpi?`<div class="grid kpis" style="margin-bottom:14px">${kp("People",st.length)}${kp("Beds occupied",`${occT}/${bedsT} (${pct(occT,bedsT)}%)`)}${kp("Shifts covered",`${reqHave}/${reqNeed}`)}${kp("Rostered hours",hoursT)}${kp("Leave days (week)",leaveD)}${kp("Open requests",reqs.filter(r=>r.status==="Pending").length)}${kp("Overtime",fmtMin(st.reduce((t,s)=>t+otIn(s,dts),0)))}${kp("Rule violations",viol.length)}</div>`:""}
-  ${sec.period?`<div class="card" style="margin-bottom:14px"><h2>Planning period (start → end)</h2><table>${tr(["Roster week",`${fmt(weekIso(0))} → ${fmt(weekIso(6))}`])}${S.seasons.map(s=>tr(["Season: "+esc(s.name),`${fmt(s.from)} → ${fmt(s.to)} · max ${s.cap}% off`])).join("")}${tr(["Whole planning horizon",`${fmt(firstD)} → ${fmt(last)}`])}</table></div>`:""}
-  ${sec.wards?`<div class="card scroll" style="margin-bottom:14px"><h2>Wards</h2><table><tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Occ. %</th><th class="c">Staff</th><th class="c">Req. shifts/wk</th><th class="c">Covered</th><th class="c">Gaps</th><th class="c">Hours</th></tr>
+  return `<div class="tools no-print"><label>Afdeling <select data-rep="ward"><option value="">Alle afdelingen</option>${S.wards.map(w=>`<option value="${w.id}" ${R.ward===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Groep <select data-rep="group"><option value="">Alle groepen</option>${S.groups.map(g=>`<option value="${g.id}" ${R.group===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></label>
+  ${[["kpi","Tellers"],["period","Planperiode"],["wards","Afdelingen"],["staff","Personen"],["leave","Verzoeken"],["seasons","Seizoenen"],["viol","Overtredingen"]].map(([k,l])=>`<label class="chk"><input type="checkbox" data-sec="${k}" ${sec[k]?"checked":""}> ${l}</label>`).join("")}
+  <button class="btn pri" data-act="pdf">PDF exporteren</button><button class="btn" data-act="print">Afdrukken</button><button class="btn" data-act="copyrep">Kopieer als tekst</button><span class="note" id="repmsg" style="margin:0"></span></div>
+  <div id="reportBody"><h2 style="margin:0 0 4px">Resourceplanning-rapport</h2><div class="mini" style="margin-bottom:12px">Gemaakt op ${new Date().toLocaleDateString("nl-NL")} · ${R.ward?esc(wardName(R.ward)):"Alle afdelingen"} · ${R.group?esc(groupName(R.group)):"Alle groepen"} · ${S.model}-dienstenmodel · roosterperiode ${periodLabel()}</div>
+  ${sec.kpi?`<div class="grid kpis" style="margin-bottom:14px">${kp("Personen",st.length)}${kp("Bedden bezet",`${occT}/${bedsT} (${pct(occT,bedsT)}%)`)}${kp("Diensten gedekt",`${reqHave}/${reqNeed}`)}${kp("Ingeroosterde uren",hoursT)}${kp("Verlofdagen (week)",leaveD)}${kp("Open verzoeken",reqs.filter(r=>r.status==="Pending").length)}${kp("Overwerk",fmtMin(st.reduce((t,s)=>t+otIn(s,dts),0)))}${kp("Regelovertredingen",viol.length)}</div>`:""}
+  ${sec.period?`<div class="card" style="margin-bottom:14px"><h2>Planperiode (start → einde)</h2><table>${tr(["Roosterweek",`${fmt(weekIso(0))} → ${fmt(weekIso(6))}`])}${S.seasons.map(s=>tr(["Seizoen: "+esc(s.name),`${fmt(s.from)} → ${fmt(s.to)} · max. ${s.cap}% vrij`])).join("")}${tr(["Hele planningshorizon",`${fmt(firstD)} → ${fmt(last)}`])}</table></div>`:""}
+  ${sec.wards?`<div class="card scroll" style="margin-bottom:14px"><h2>Afdelingen</h2><table><tr><th>Afdeling</th><th class="c">Bedden</th><th class="c">Bezet</th><th class="c">Bez. %</th><th class="c">Personeel</th><th class="c">Vereiste diensten</th><th class="c">Gedekt</th><th class="c">Tekorten</th><th class="c">Uren</th></tr>
   ${wards.map(w=>{const ws=wardStaff(w.id).filter(s=>!R.group||s.group===R.group),rq=dts.length*base().reduce((x,b)=>x+need(w,b.c),0),cv=dts.reduce((x,i)=>x+base().reduce((y,b)=>y+Math.min(have(w,i,b.c),need(w,b.c)),0),0);
   return `<tr><td>${esc(w.name)}</td><td class="c">${w.beds}</td><td class="c">${w.occ}</td><td class="c">${pct(w.occ,w.beds)}%</td><td class="c">${ws.length}</td><td class="c">${rq}</td><td class="c">${cv}</td><td class="c">${rq-cv}</td><td class="c">${ws.reduce((t,s)=>t+hoursIn(s,dts),0)}</td></tr>`}).join("")}</table></div>`:""}
-  ${sec.staff?`<div class="card scroll" style="margin-bottom:14px"><h2>People (${st.length}) · roster period ${periodLabel()}${dts.length>31?" · daily grid omitted for long periods":""}</h2><table><tr><th>Name</th><th>Role</th><th>Grade</th><th>Ward</th><th>Group</th>${dts.length<=31?dts.map(i=>`<th class="c" title="${fmt(i)}">${DAYS[dowOf(i)][0]}${+i.slice(8)}</th>`).join(""):""}<th class="c">Hours</th><th class="c">Overtime</th></tr>
-  ${st.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.role}</td><td>${s.grade}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td>${dts.length<=31?dts.map(i=>`<td class="c">${cellCode(s,i)||"–"}</td>`).join(""):""}<td class="c">${hoursIn(s,dts)}</td><td class="c">${otIn(s,dts)?fmtMin(otIn(s,dts)):"–"}</td></tr>`).join("")}</table></div>`:""}
-  ${sec.leave?`<div class="card scroll" style="margin-bottom:14px"><h2>Requests (${reqs.length}: ${["Approved","Pending","Denied"].map(x=>reqs.filter(r=>r.status===x).length+" "+x.toLowerCase()).join(", ")})</h2><table><tr><th>Person</th><th>Type</th><th>Start</th><th>End</th><th>Status</th><th>Note</th></tr>
-  ${reqs.sort((a,b)=>a.from.localeCompare(b.from)).map(r=>tr([esc(staffName(r.staff)),r.type,fmt(r.from),fmt(r.to),r.status,esc((r.shift?"Shift "+r.shift+" ":"")+r.note)])).join("")}</table></div>`:""}
-  ${sec.seasons?S.seasons.map(se=>{const days=range(se.from,se.to);return `<div class="card scroll" style="margin-bottom:14px"><h2>${esc(se.name)} · ${fmt(se.from)} → ${fmt(se.to)} (${days.length} days, cap ${se.cap}%)</h2><table><tr><th>Ward</th><th class="c">Cap</th><th class="c">Peak approved</th><th class="c">Peak incl. pending</th></tr>
+  ${sec.staff?`<div class="card scroll" style="margin-bottom:14px"><h2>Personen (${st.length}) · roosterperiode ${periodLabel()}${dts.length>31?" · dagoverzicht weggelaten bij lange periodes":""}</h2><table><tr><th>Naam</th><th>Functie</th><th>Niveau</th><th>Afdeling</th><th>Groep</th>${dts.length<=31?dts.map(i=>`<th class="c" title="${fmt(i)}">${DAYS[dowOf(i)][0]}${+i.slice(8)}</th>`).join(""):""}<th class="c">Uren</th><th class="c">Overwerk</th></tr>
+  ${st.map(s=>`<tr><td>${esc(s.name)}</td><td>${nl(s.role)}</td><td>${s.grade}</td><td>${esc(wardName(s.ward))}</td><td>${esc(groupName(s.group))}</td>${dts.length<=31?dts.map(i=>`<td class="c">${cellCode(s,i)||"–"}</td>`).join(""):""}<td class="c">${hoursIn(s,dts)}</td><td class="c">${otIn(s,dts)?fmtMin(otIn(s,dts)):"–"}</td></tr>`).join("")}</table></div>`:""}
+  ${sec.leave?`<div class="card scroll" style="margin-bottom:14px"><h2>Verzoeken (${reqs.length}: ${["Approved","Pending","Denied"].map(x=>reqs.filter(r=>r.status===x).length+" "+nl(x).toLowerCase()).join(", ")})</h2><table><tr><th>Persoon</th><th>Soort</th><th>Start</th><th>Einde</th><th>Status</th><th>Notitie</th></tr>
+  ${reqs.sort((a,b)=>a.from.localeCompare(b.from)).map(r=>tr([esc(staffName(r.staff)),nl(r.type),fmt(r.from),fmt(r.to),nl(r.status),esc((r.shift?"Dienst "+r.shift+" ":"")+r.note)])).join("")}</table></div>`:""}
+  ${sec.seasons?S.seasons.map(se=>{const days=range(se.from,se.to);return `<div class="card scroll" style="margin-bottom:14px"><h2>${esc(se.name)} · ${fmt(se.from)} → ${fmt(se.to)} (${days.length} dagen, limiet ${se.cap}%)</h2><table><tr><th>Afdeling</th><th class="c">Limiet</th><th class="c">Piek goedgekeurd</th><th class="c">Piek incl. aangevraagd</th></tr>
   ${wards.map(w=>tr([esc(w.name),capOf(w.id,se),Math.max(0,...days.map(i=>onLeave(w.id,i,["Approved"]))),Math.max(0,...days.map(i=>onLeave(w.id,i,["Approved","Pending"])))])).join("")}</table></div>`}).join(""):""}
-  ${sec.viol?`<div class="card scroll"><h2>Rule violations (${viol.length})</h2><table><tr><th>Person</th><th>Rule</th><th>Detail</th></tr>${viol.map(v=>tr([esc(v.s.name),RULES[v.r],esc(v.m)])).join("")||`<tr><td colspan="3">None.</td></tr>`}</table></div>`:""}</div>`}
+  ${sec.viol?`<div class="card scroll"><h2>Regelovertredingen (${viol.length})</h2><table><tr><th>Persoon</th><th>Regel</th><th>Detail</th></tr>${viol.map(v=>tr([esc(v.s.name),RULES[v.r],esc(v.m)])).join("")||`<tr><td colspan="3">Geen.</td></tr>`}</table></div>`:""}</div>`}
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>no(new Error("laden mislukt"));document.head.appendChild(s)});
+const pdfClean=s=>String(s).replace(/→/g,"-").replace(/≥/g,">=").replace(/≤/g,"<=").replace(/[−]/g,"-").replace(/[^\x09\x0a\x0d\x20-\xff–—•€]/g,"");
+async function exportPdf(kind,msgId){
+  const say=m=>{const e=document.getElementById(msgId);if(e)e.textContent=m};
+  try{
+    say("PDF wordt gemaakt…");
+    if(!window.jspdf)await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+    if(!(window.jspdf.jsPDF.API&&window.jspdf.jsPDF.API.autoTable))await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
+    const dl=window.claude&&await window.claude.use("downloads");
+    if(!dl){say("Downloaden is in deze weergave niet beschikbaar. Gebruik 'Kopieer als tekst' of de printfunctie van je browser.");return}
+    const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"pt",format:"a4"}),W=doc.internal.pageSize.getWidth(),M=28;let y=M+6;
+    const title=kind==="roster"?`Rooster - ${wardName(ui.ward)} - ${periodLabel()}`:"Resourceplanning ziekenhuis - rapport";
+    doc.setFontSize(15);doc.text(pdfClean(title),M,y);y+=16;doc.setFontSize(8);doc.setTextColor(110);doc.text(pdfClean("Gemaakt op "+new Date().toLocaleDateString("nl-NL")+" - Roosterperiode "+periodLabel()+" - "+S.model+"-dienstenmodel"),M,y);doc.setTextColor(0);y+=14;
+    const tbl=(el,fs)=>{doc.autoTable({html:el,startY:y,margin:{left:M,right:M,top:M},styles:{fontSize:fs,cellPadding:fs>6?3:1.2,overflow:"linebreak"},headStyles:{fillColor:[11,110,138]},didParseCell:d=>{d.cell.text=d.cell.text.map(pdfClean)}});y=doc.lastAutoTable.finalY+14};
+    const room=h=>{if(y+h>doc.internal.pageSize.getHeight()-M){doc.addPage();y=M}};
+    if(kind==="roster"){const t=document.querySelector(".rt");if(!t){say("Open eerst het tabblad Rooster.");return}const cols=t.querySelectorAll("tr.h2 th").length;tbl(t,cols>40?4:cols>20?5:7)}
+    else{const body=document.getElementById("reportBody");if(!body){say("Open eerst het tabblad Rapport.");return}
+      body.querySelectorAll(":scope > .kpis, :scope > .card").forEach(el=>{
+        if(el.classList.contains("kpis")){doc.setFontSize(9);const line=[...el.querySelectorAll(".kpi")].map(k=>k.querySelector(".l").textContent+": "+k.querySelector(".v").textContent).join("   |   ");const ls=doc.splitTextToSize(pdfClean(line),W-2*M);room(ls.length*11+8);doc.text(ls,M,y);y+=ls.length*11+8;return}
+        const h2=el.querySelector("h2"),t=el.querySelector("table");room(60);
+        if(h2){doc.setFontSize(10);doc.setFont(undefined,"bold");doc.text(pdfClean(h2.textContent),M,y);doc.setFont(undefined,"normal");y+=8}
+        if(t){const cols=t.querySelectorAll("tr:first-child th").length;tbl(t,cols>40?4:cols>20?5:7)}});}
+    const n=doc.internal.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(7);doc.setTextColor(120);doc.text(`Pagina ${i} van ${n}`,W-M-50,doc.internal.pageSize.getHeight()-12)}
+    await dl.save({filename:(kind==="roster"?"rooster":"rapport")+"-"+todayIso+".pdf",data:doc.output("arraybuffer")});
+    say("PDF opgeslagen.");
+  }catch(e){say(e&&e.code==="declined"?"Opslaan geannuleerd.":"PDF maken mislukt: "+(e&&e.message||e))}
+}
 function reportText(){const b=document.getElementById("reportBody");return b?b.innerText:""}
 
 /* ---------- import (CSV / Excel) ---------- */
 ui.imp={};
-const COLS={people:"name, email, phone, role (Nurse / Care assistant / Doctor / Support staff), grade (1-5), ward, group, max_hours_day, max_hours_week, min_rest, max_gap, no_double, allowed_shifts, unavailable_days, note",
-  requests:"person (name or email), type (Holiday / Day off / Shift wish / Non-standard), from, to, wish, shift, status, note"};
+const COLS={people:"naam, email, telefoon, functie (Nurse / Care assistant / Doctor / Support staff), niveau (1-5), afdeling, groep, max_uren_dag, max_uren_week, min_rust, max_vrij, geen_dubbel, toegestane_diensten, niet_beschikbaar (ma,di,…), notitie",
+  requests:"persoon (naam of email), soort (vakantie / vrije dag / dienstwens / afwijkend), van, tot, wens, dienst, status, notitie"};
 function parseCSV(t){
   t=t.replace(/^﻿/,"");const first=t.split(/\r?\n/)[0]||"";
   const dl=[";","\t",","].map(d=>[d,first.split(d).length]).sort((a,b)=>b[1]-a[1])[0][0];
@@ -462,13 +503,14 @@ function parseCSV(t){
 }
 async function readFile(file){
   if(/\.(csv|txt|tsv)$/i.test(file.name))return parseCSV(await file.text());
-  if(typeof XLSX==="undefined")throw new Error("The Excel reader could not be loaded. Save the sheet as CSV and import that instead.");
+  if(typeof XLSX==="undefined")throw new Error("De Excel-lezer kon niet geladen worden. Sla het blad op als CSV en importeer dat.");
   const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
   return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false,dateNF:"yyyy-mm-dd"});
 }
 const normRow=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[String(k).trim().toLowerCase().replace(/[\s\-\/()]+/g,"_").replace(/^_|_$/g,""),String(v==null?"":v).trim()]));
 const pick=(o,...k)=>{for(const x of k)if(o[x])return o[x];return ""};
-const yes=v=>/^(y|yes|true|1|x|ja|j)$/i.test(v);
+const yes=v=>/^(y|yes|true|1|x|ja|j|waar)$/i.test(v);
+const DAYEN=["mon","tue","wed","thu","fri","sat","sun"];
 function isoDate(v){v=String(v).trim();let m;
   if(m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
   if(m=v.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/))return `${m[3]}-${pad(+m[2])}-${pad(+m[1])}`; // day first
@@ -477,41 +519,41 @@ function isoDate(v){v=String(v).trim();let m;
 function buildPeople(rows){
   const items=[],errs=[];
   rows.map(normRow).forEach((o,i)=>{
-    const name=pick(o,"name","full_name","naam");if(!name){errs.push(`Row ${i+2}: no name`);return}
+    const name=pick(o,"naam","name","full_name");if(!name){errs.push(`Rij ${i+2}: geen naam`);return}
     const email=pick(o,"email","e_mail","mail"),ex=S.staff.find(s=>(email&&s.email.toLowerCase()===email.toLowerCase())||(!email&&s.name.toLowerCase()===name.toLowerCase()));
-    const num=(v,d)=>v!==""&&!isNaN(+v)?+v:d,nd=pick(o,"no_double","no_double_shifts");
-    const al=pick(o,"allowed_shifts","shifts").toUpperCase().replace(/[^DEN]/g,"");
-    const off=pick(o,"unavailable_days","days_off","unavailable").split(/[,;\/ ]+/).map(x=>DAYS.findIndex(d=>d.toLowerCase()===x.slice(0,3).toLowerCase())).filter(x=>x>=0);
-    items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"phone","telephone","tel"),role:(ROLES.find(x=>x.toLowerCase().startsWith(pick(o,"role","function").toLowerCase().slice(0,3))&&pick(o,"role","function"))||(ex?ex.role:"Nurse")),grade:Math.min(5,Math.max(1,+pick(o,"grade","band","level")||(ex?ex.grade:3))),wardName:pick(o,"ward","department"),groupName:pick(o,"group","team"),
-      maxDay:num(pick(o,"max_hours_day","max_hours_per_day"),ex?ex.maxDay:S.defaults.maxDay),maxWeek:num(pick(o,"max_hours_week","max_hours_per_week"),ex?ex.maxWeek:S.defaults.maxWeek),
-      minRest:num(pick(o,"min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),maxGap:num(pick(o,"max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
-      noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","E","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"note","notes","remarks")||(ex?ex.note:"")}});
+    const num=(v,d)=>v!==""&&!isNaN(+v)?+v:d,nd=pick(o,"geen_dubbel","no_double","no_double_shifts");
+    const al=pick(o,"toegestane_diensten","allowed_shifts","shifts").toUpperCase().replace(/[^DEN]/g,"");
+    const off=pick(o,"niet_beschikbaar","unavailable_days","days_off","unavailable").split(/[,;\/ ]+/).map(x=>{x=x.toLowerCase();return DAYS.findIndex((d,k)=>d.toLowerCase()===x.slice(0,2)||DAYEN[k]===x.slice(0,3))}).filter(x=>x>=0);
+    items.push({ex,o:{name,email:email||(ex?ex.email:""),phone:pick(o,"telefoon","phone","telephone","tel"),role:(ROLES.find(x=>x.toLowerCase().startsWith(pick(o,"functie","role","function").toLowerCase().slice(0,3))&&pick(o,"functie","role","function"))||(ex?ex.role:"Nurse")),grade:Math.min(5,Math.max(1,+pick(o,"niveau","grade","band","level")||(ex?ex.grade:3))),wardName:pick(o,"afdeling","ward","department"),groupName:pick(o,"groep","group","team"),
+      maxDay:num(pick(o,"max_uren_dag","max_hours_day","max_hours_per_day"),ex?ex.maxDay:S.defaults.maxDay),maxWeek:num(pick(o,"max_uren_week","max_hours_week","max_hours_per_week"),ex?ex.maxWeek:S.defaults.maxWeek),
+      minRest:num(pick(o,"min_rust","min_rest","min_rest_hours"),ex?ex.minRest:S.defaults.minRest),maxGap:num(pick(o,"max_vrij","max_gap","max_days_off"),ex?ex.maxGap:S.defaults.maxGap),
+      noDouble:nd?yes(nd):(ex?ex.noDouble:S.defaults.noDouble),allowed:al?[...new Set(al.split(""))]:(ex?ex.allowed:["D","E","N"]),offDays:off.length?off:(ex?ex.offDays:[]),note:pick(o,"notitie","note","notes","remarks")||(ex?ex.note:"")}});
   });
   return{items,errs};
 }
 function buildRequests(rows){
   const items=[],errs=[];
   rows.map(normRow).forEach((o,i)=>{
-    const who=pick(o,"person","name","email","employee");const s=S.staff.find(x=>x.email.toLowerCase()===who.toLowerCase()||x.name.toLowerCase()===who.toLowerCase());
-    if(!s){errs.push(`Row ${i+2}: person "${who}" not found — import people first`);return}
-    const from=isoDate(pick(o,"from","start","start_date")),to=isoDate(pick(o,"to","end","end_date"))||from;
-    if(!from){errs.push(`Row ${i+2}: invalid or missing "from" date`);return}
-    const t=pick(o,"type").toLowerCase(),type=/hol|vak/.test(t)?"Holiday":/non/.test(t)?"Non-standard":/shift|wish/.test(t)?"Shift wish":/day|off/.test(t)?"Day off":"Holiday";
-    const st=pick(o,"status").toLowerCase(),status=/appr/.test(st)?"Approved":/den|rej/.test(st)?"Denied":"Pending";
-    items.push({o:{id:"r"+Date.now()+i,staff:s.id,type,from,to:to<from?from:to,prio:+pick(o,"wish","priority","prio")||1,shift:pick(o,"shift").toUpperCase().slice(0,1),note:pick(o,"note","notes"),status}});
+    const who=pick(o,"persoon","person","naam","name","email","employee");const s=S.staff.find(x=>x.email.toLowerCase()===who.toLowerCase()||x.name.toLowerCase()===who.toLowerCase());
+    if(!s){errs.push(`Rij ${i+2}: persoon "${who}" niet gevonden — importeer eerst personen`);return}
+    const from=isoDate(pick(o,"van","from","start","start_date")),to=isoDate(pick(o,"tot","to","end","end_date"))||from;
+    if(!from){errs.push(`Rij ${i+2}: ongeldige of ontbrekende begindatum ("van")`);return}
+    const t=pick(o,"soort","type").toLowerCase(),type=/hol|vak/.test(t)?"Holiday":/non|afw/.test(t)?"Non-standard":/shift|wish|wens|dienst/.test(t)?"Shift wish":/day|off|vrij/.test(t)?"Day off":"Holiday";
+    const st=pick(o,"status").toLowerCase(),status=/appr|goed/.test(st)?"Approved":/den|rej|afg|afw/.test(st)?"Denied":"Pending";
+    items.push({o:{id:"r"+Date.now()+i,staff:s.id,type,from,to:to<from?from:to,prio:+pick(o,"wens","wish","priority","prio")||1,shift:pick(o,"dienst","shift").toUpperCase().slice(0,1),note:pick(o,"notitie","note","notes"),status}});
   });
   return{items,errs};
 }
 function importCard(kind){
   const im=ui.imp[kind];
-  return `<div class="card no-print" style="margin-bottom:14px"><h2>Import ${kind==="people"?"people":"requests"} from CSV or Excel</h2>
-  <div class="tools"><input type="file" data-imp="${kind}" accept=".csv,.tsv,.txt,.xlsx,.xls"><button class="btn" data-act="tpl" data-k="${kind}">Copy header row</button><span class="note" style="margin:0" id="tplmsg-${kind}"></span></div>
-  <div class="mini">Columns (first row = headers, any order, missing ones are optional): <b>${COLS[kind]}</b>${kind==="people"?". Existing people are matched on email (or name) and updated; unknown wards and groups are created.":". Dates as YYYY-MM-DD or DD/MM/YYYY."}</div>
-  ${im?(im.err?`<p class="bad">${esc(im.err)}</p>`:`<p><b>${esc(im.name)}</b>: ${im.items.length} row${im.items.length===1?"":"s"} ready${kind==="people"?` (${im.items.filter(x=>x.ex).length} updates, ${im.items.filter(x=>!x.ex).length} new)`:""}${im.errs.length?`, <span class="warn">${im.errs.length} skipped</span>`:""}.</p>
-  ${im.errs.length?`<ul class="alerts">${im.errs.slice(0,8).map(e=>`<li class="a-warn">${esc(e)}</li>`).join("")}${im.errs.length>8?`<li class="a-warn">…and ${im.errs.length-8} more</li>`:""}</ul>`:""}
-  <div class="scroll"><table><tr>${kind==="people"?"<th>Name</th><th>Email</th><th>Ward</th><th>Group</th><th></th>":"<th>Person</th><th>Type</th><th>From</th><th>To</th><th>Status</th>"}</tr>
-  ${im.items.slice(0,6).map(x=>kind==="people"?`<tr><td>${esc(x.o.name)}</td><td>${esc(x.o.email)}</td><td>${esc(x.o.wardName||"(current)")}</td><td>${esc(x.o.groupName||"–")}</td><td>${x.ex?"update":"new"}</td></tr>`:`<tr><td>${esc(staffName(x.o.staff))}</td><td>${x.o.type}</td><td>${x.o.from}</td><td>${x.o.to}</td><td>${x.o.status}</td></tr>`).join("")}</table></div>
-  <div class="tools" style="margin-top:10px"><button class="btn pri" data-act="impapply" data-k="${kind}" ${im.items.length?"":"disabled"}>Import ${im.items.length} rows</button><button class="btn" data-act="impcancel" data-k="${kind}">Cancel</button></div>`):""}</div>`}
+  return `<div class="card no-print" style="margin-bottom:14px"><h2>${kind==="people"?"Personen":"Verzoeken"} importeren uit CSV of Excel</h2>
+  <div class="tools"><input type="file" data-imp="${kind}" accept=".csv,.tsv,.txt,.xlsx,.xls"><button class="btn" data-act="tpl" data-k="${kind}">Kopieer kopregel</button><span class="note" style="margin:0" id="tplmsg-${kind}"></span></div>
+  <div class="mini">Kolommen (eerste rij = kopteksten, willekeurige volgorde, ontbrekende zijn optioneel): <b>${COLS[kind]}</b>${kind==="people"?". Bestaande personen worden herkend op e-mail (of naam) en bijgewerkt; onbekende afdelingen en groepen worden aangemaakt.":". Datums als JJJJ-MM-DD of DD/MM/JJJJ."}</div>
+  ${im?(im.err?`<p class="bad">${esc(im.err)}</p>`:`<p><b>${esc(im.name)}</b>: ${im.items.length} rij${im.items.length===1?"":"en"} klaar${kind==="people"?` (${im.items.filter(x=>x.ex).length} bijwerkingen, ${im.items.filter(x=>!x.ex).length} nieuw)`:""}${im.errs.length?`, <span class="warn">${im.errs.length} overgeslagen</span>`:""}.</p>
+  ${im.errs.length?`<ul class="alerts">${im.errs.slice(0,8).map(e=>`<li class="a-warn">${esc(e)}</li>`).join("")}${im.errs.length>8?`<li class="a-warn">…en nog ${im.errs.length-8}</li>`:""}</ul>`:""}
+  <div class="scroll"><table><tr>${kind==="people"?"<th>Naam</th><th>E-mail</th><th>Afdeling</th><th>Groep</th><th></th>":"<th>Persoon</th><th>Soort</th><th>Van</th><th>Tot</th><th>Status</th>"}</tr>
+  ${im.items.slice(0,6).map(x=>kind==="people"?`<tr><td>${esc(x.o.name)}</td><td>${esc(x.o.email)}</td><td>${esc(x.o.wardName||"(huidige)")}</td><td>${esc(x.o.groupName||"–")}</td><td>${x.ex?"bijwerken":"nieuw"}</td></tr>`:`<tr><td>${esc(staffName(x.o.staff))}</td><td>${nl(x.o.type)}</td><td>${x.o.from}</td><td>${x.o.to}</td><td>${nl(x.o.status)}</td></tr>`).join("")}</table></div>
+  <div class="tools" style="margin-top:10px"><button class="btn pri" data-act="impapply" data-k="${kind}" ${im.items.length?"":"disabled"}>${im.items.length} rijen importeren</button><button class="btn" data-act="impcancel" data-k="${kind}">Annuleren</button></div>`):""}</div>`}
 function applyImport(kind){
   const im=ui.imp[kind];if(!im)return;
   if(kind==="people"){
@@ -532,40 +574,41 @@ function applyImport(kind){
 function warnings(){
   const W=S.warn,L=[],add=(sev,txt,tab)=>L.push({sev,txt,tab});
   S.wards.forEach(w=>{const p=pct(w.occ,w.beds);
-    if(p>=W.occCrit)add("critical",`${w.name}: occupancy ${p}% (${w.beds-w.occ} beds free).`,"beds");else if(p>=W.occWarn)add("warning",`${w.name}: occupancy ${p}%.`,"beds");
-    const f=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(f>0&&p<W.occCrit)add("warning",`${w.name}: projected full by ${DAYS[f]} ${dateOf(f)}.`,"beds")});
+    if(p>=W.occCrit)add("critical",`${w.name}: bezetting ${p}% (${w.beds-w.occ} bedden vrij).`,"beds");else if(p>=W.occWarn)add("warning",`${w.name}: bezetting ${p}%.`,"beds");
+    const f=[...Array(7).keys()].find(d=>proj(w,d)>=w.beds);if(f>0&&p<W.occCrit)add("warning",`${w.name}: verwacht vol op ${DAYS[f]} ${dateOf(f)}.`,"beds")});
   const look=range(todayIso,addDays(todayIso,Math.max(1,W.lookahead)-1)),soon=addDays(todayIso,1);
-  S.wards.forEach(w=>{const g=gaps(w,look);if(g.length)add(g.some(x=>x.i<=soon)?"critical":"warning",`${w.name}: ${g.length} understaffed shift${g.length>1?"s":""} in the next ${W.lookahead} days (first ${dayLabel(g[0].i)} ${g[0].c}).`,"roster");
-    const q=qgaps(w,look);if(q.length)add(q.some(x=>x.i<=soon)?"critical":"warning",`${w.name}: too few qualified staff (grade ${w.minGrade}+, min ${w.minQual}) on ${q.length} shift${q.length>1?"s":""}, first ${dayLabel(q[0].i)} ${q[0].c}.`,"overview")});
-  const nv=allViol().length;if(nv)add("warning",`${nv} roster rule violation${nv>1?"s":""} in the roster period.`,"roster");
+  S.wards.forEach(w=>{const g=gaps(w,look);if(g.length)add(g.some(x=>x.i<=soon)?"critical":"warning",`${w.name}: ${g.length} onderbezette dienst${g.length>1?"en":""} in de komende ${W.lookahead} dagen (eerste: ${dayLabel(g[0].i)} ${g[0].c}).`,"roster");
+    const q=qgaps(w,look);if(q.length)add(q.some(x=>x.i<=soon)?"critical":"warning",`${w.name}: te weinig gekwalificeerd personeel (niveau ${w.minGrade}+, min. ${w.minQual}) bij ${q.length} dienst${q.length>1?"en":""}, eerste: ${dayLabel(q[0].i)} ${q[0].c}.`,"overview")});
+  const nv=allViol().length;if(nv)add("warning",`${nv} regelovertreding${nv>1?"en":""} in de roosterperiode.`,"roster");
   const m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===m0.slice(0,7));
   const over=S.staff.filter(s=>otIn(s,md)>W.otMonthH*60);
-  over.slice(0,4).forEach(s=>add("warning",`${s.name}: overtime ${fmtMin(otIn(s,md))} this month (limit ${W.otMonthH} h).`,"overtime"));
-  if(over.length>4)add("warning",`…and ${over.length-4} more people above the overtime limit.`,"overtime");
-  const old=S.approvals.filter(a=>a.status==="Sent"&&a.sent<=addDays(todayIso,-W.pendingDays));if(old.length)add("warning",`${old.length} approval request${old.length>1?"s":""} unanswered for ${W.pendingDays}+ days.`,"approvals");
-  const dec=S.approvals.filter(a=>a.status==="Declined");if(dec.length)add("warning",`${dec.length} approval${dec.length>1?"s":""} declined by staff — review.`,"approvals");
-  const ov=S.requests.filter(r=>r.status!=="Denied"&&overCap(r)).length;if(ov)add("warning",`${ov} holiday request${ov>1?"s":""} would exceed a season cap.`,"requests");
-  const pend=S.requests.filter(r=>r.status==="Pending").length;if(pend)add("info",`${pend} leave/wish requests are waiting for a decision.`,"requests");
-  const cl=clashes().size;if(cl)add("critical",`${cl} theatre cases overlap in the same room.`,"theatres");
-  const rq=S.extBook.filter(b=>b.status==="Requested").length;if(rq)add("info",`${rq} external booking${rq>1?"s":""} requested, not yet confirmed.`,"external");
-  const ng=S.wards.reduce((t,w)=>t+gaps(w,look).length,0);if(ng&&!S.extBook.some(b=>b.status!=="Cancelled"))add("info",`Gaps found — consider external resources.`,"external");
+  over.slice(0,4).forEach(s=>add("warning",`${s.name}: overwerk ${fmtMin(otIn(s,md))} deze maand (limiet ${W.otMonthH} u).`,"overtime"));
+  if(over.length>4)add("warning",`…en nog ${over.length-4} personen boven de overwerklimiet.`,"overtime");
+  const old=S.approvals.filter(a=>a.status==="Sent"&&a.sent<=addDays(todayIso,-W.pendingDays));if(old.length)add("warning",`${old.length} goedkeuringsverzoek${old.length>1?"en":""} al ${W.pendingDays}+ dagen onbeantwoord.`,"approvals");
+  const pp=S.proposals.filter(p=>p.status==="Wacht op planner").length;if(pp)add("warning",`${pp} ruilverzoek${pp>1?"en":""} wacht${pp>1?"en":""} op jouw goedkeuring.`,"approvals");
+  const dec=S.approvals.filter(a=>a.status==="Declined");if(dec.length)add("warning",`${dec.length} goedkeuring${dec.length>1?"en":""} door medewerkers geweigerd — bekijk.`,"approvals");
+  const ov=S.requests.filter(r=>r.status!=="Denied"&&overCap(r)).length;if(ov)add("warning",`${ov} vakantieverzoek${ov>1?"en":""} overschrijd${ov>1?"en":"t"} het seizoenslimiet.`,"requests");
+  const pend=S.requests.filter(r=>r.status==="Pending").length;if(pend)add("info",`${pend} verlof-/wensverzoeken wachten op een besluit.`,"requests");
+  const cl=clashes().size;if(cl)add("critical",`${cl} OK-ingrepen overlappen in dezelfde zaal.`,"theatres");
+  const rq=S.extBook.filter(b=>b.status==="Requested").length;if(rq)add("info",`${rq} externe boeking${rq>1?"en":""} aangevraagd, nog niet bevestigd.`,"external");
+  const ng=S.wards.reduce((t,w)=>t+gaps(w,look).length,0);if(ng&&!S.extBook.some(b=>b.status!=="Cancelled"))add("info",`Tekorten gevonden — overweeg externe inzet.`,"external");
   return L.sort((a,b)=>["critical","warning","info"].indexOf(a.sev)-["critical","warning","info"].indexOf(b.sev));
 }
-const TABLBL={beds:"Beds",roster:"Roster",overview:"Overview",overtime:"Overtime",approvals:"Approvals",requests:"Requests",theatres:"Theatres",external:"External"};
-const warnList=n=>warnings().slice(0,n).map(x=>`<li class="a-${x.sev==="critical"?"bad":x.sev==="warning"?"warn":"ok"}"><span class="sev ${x.sev}"></span>${esc(x.txt)}<a data-tab="${x.tab}">${TABLBL[x.tab]||x.tab}</a></li>`).join("")||`<li class="a-ok">No warnings.</li>`;
+const TABLBL={kosten:"Kosten",beds:"Afdelingen",roster:"Rooster",overview:"Overzicht",overtime:"Overwerk",approvals:"Goedkeuringen",requests:"Verzoeken",theatres:"OK's",external:"Extern"};
+const warnList=n=>warnings().slice(0,n).map(x=>`<li class="a-${x.sev==="critical"?"bad":x.sev==="warning"?"warn":"ok"}"><span class="sev ${x.sev}"></span>${esc(x.txt)}<a data-tab="${x.tab}">${TABLBL[x.tab]||x.tab}</a></li>`).join("")||`<li class="a-ok">Geen waarschuwingen.</li>`;
 function qualCard(){
   const dates=VD().filter(i=>i>=todayIso);let bad=0;
   const rows=S.wards.map(w=>{let short=0,min=99;dates.forEach(i=>base().forEach(({c})=>{const q=haveQ(w,i,c);if(q<w.minQual)short++;if(q<min)min=q}));
     const total=wardStaff(w.id).filter(s=>isQual(s,w)).length;if(short)bad++;
-    return `<tr><td>${esc(w.name)}</td><td class="c">≥ G${w.minGrade} × ${w.minQual}</td><td class="c">${total}</td><td class="c">${min===99?"–":min}</td><td class="c">${short}</td><td class="c"><span class="pill p-${short?"bad":"ok"}">${short?"short":"enough"}</span></td></tr>`}).join("");
-  const mix=ROLES.map(r=>`${r}: <b>${S.staff.filter(s=>s.role===r).length}</b>`).join(" · ");
-  return `<div class="card" style="margin-top:14px"><h2>Qualified personnel · ${periodLabel()} <span class="pill p-${bad?"bad":"ok"}">${bad?bad+" ward"+(bad>1?"s":"")+" short":"enough qualified staff"}</span></h2>
-  <div class="scroll"><table><tr><th>Ward</th><th class="c">Required / shift</th><th class="c">Qualified staff</th><th class="c">Lowest on duty</th><th class="c">Short shifts</th><th class="c">Status</th></tr>${rows}</table></div>
-  <p class="note">Qualified = role Nurse at or above the ward's minimum grade (set in Beds). ${mix} · Grades: ${Object.entries(GRADES).map(([g,l])=>g+"="+l).join(", ")}.</p></div>`}
+    return `<tr><td>${esc(w.name)}</td><td class="c">≥ G${w.minGrade} × ${w.minQual}</td><td class="c">${total}</td><td class="c">${min===99?"–":min}</td><td class="c">${short}</td><td class="c"><span class="pill p-${short?"bad":"ok"}">${short?"tekort":"genoeg"}</span></td></tr>`}).join("");
+  const mix=ROLES.map(r=>`${nl(r)}: <b>${S.staff.filter(s=>s.role===r).length}</b>`).join(" · ");
+  return `<div class="card" style="margin-top:14px"><h2>Gekwalificeerd personeel · ${periodLabel()} <span class="pill p-${bad?"bad":"ok"}">${bad?bad+" afdeling"+(bad>1?"en":"")+" tekort":"genoeg gekwalificeerd personeel"}</span></h2>
+  <div class="scroll"><table><tr><th>Afdeling</th><th class="c">Vereist / dienst</th><th class="c">Gekwalificeerd personeel</th><th class="c">Laagste bezetting</th><th class="c">Diensten tekort</th><th class="c">Status</th></tr>${rows}</table></div>
+  <p class="note">Gekwalificeerd = functie Verpleegkundige op of boven het minimumniveau van de afdeling (instellen bij Afdelingen). ${mix} · Niveaus: ${Object.entries(GRADES).map(([g,l])=>g+"="+l).join(", ")}.</p></div>`}
 function extCard(){
   const dates=VD(),g=S.wards.reduce((t,w)=>t+gaps(w,dates).length,0),b=S.extBook.filter(x=>x.status!=="Cancelled");
-  return `<div class="card" style="margin-top:14px"><h2>External resources</h2><p>${g} understaffed shift${g===1?"":"s"} in this period · ${b.filter(x=>x.status==="Requested").length} requested · ${b.filter(x=>x.status==="Confirmed").length} confirmed · est. cost ${extCost(b)}.
-  <a data-tab="external" style="cursor:pointer;color:var(--accent);text-decoration:underline">Open External →</a></p></div>`}
+  return `<div class="card" style="margin-top:14px"><h2>Externe inzet</h2><p>${g} onderbezette dienst${g===1?"":"en"} in deze periode · ${b.filter(x=>x.status==="Requested").length} aangevraagd · ${b.filter(x=>x.status==="Confirmed").length} bevestigd · geschatte kosten ${extCost(b)}.
+  <a data-tab="external" style="cursor:pointer;color:var(--accent);text-decoration:underline">Naar Extern →</a></p></div>`}
 const shiftHrs=c=>{const b=base().find(x=>x.c===c);return b?b.end-b.start:8};
 const extRate=b=>(S.agencies.find(a=>a.id===b.agency)||{rate:0}).rate;
 const extCost=list=>"€"+Math.round(list.reduce((t,b)=>t+b.count*shiftHrs(b.shift)*extRate(b),0)).toLocaleString();
@@ -574,50 +617,52 @@ const extCost=list=>"€"+Math.round(list.reduce((t,b)=>t+b.count*shiftHrs(b.shi
 function overtime(){
   const day=ui.otDay||todayIso,m0=day.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===day.slice(0,7));
   const list=S.staff.filter(s=>!ui.ow||s.ward===ui.ow);
-  return `<div class="tools"><label>Date <input type="date" id="otDay" value="${day}"></label><label>Ward <select id="ow"><option value="">All</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.ow===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
-  <span class="note" style="margin:0">Overtime is counted in steps of 15 minutes. It adds to the person's daily and weekly hour limits.</span></div>
-  <div class="card"><div class="scroll"><table><tr><th>Name</th><th>Role</th><th>Ward</th><th class="c">On ${fmt(day)}</th><th class="c">Adjust</th><th class="c">Month total</th><th class="c">Limit ${S.warn.otMonthH} h</th><th></th></tr>
-  ${list.map(s=>{const d=otOf(s,day),m=otIn(s,md),lim=m>S.warn.otMonthH*60;return `<tr><td>${esc(s.name)}</td><td>${ROLEAB[s.role]} · G${s.grade}</td><td>${esc(wardName(s.ward))}</td><td class="c"><b>${fmtMin(d)}</b></td>
+  return `<div class="tools"><label>Datum <input type="date" id="otDay" value="${day}"></label><label>Afdeling <select id="ow"><option value="">Alle</option>${S.wards.map(w=>`<option value="${w.id}" ${ui.ow===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">Overwerk wordt geteld in stappen van 15 minuten en telt mee voor de dag- en weekgrenzen van de persoon.</span></div>
+  <div class="card"><div class="scroll"><table><tr><th>Naam</th><th>Functie</th><th>Afdeling</th><th class="c">Op ${fmt(day)}</th><th class="c">Aanpassen</th><th class="c">Maandtotaal</th><th class="c">Limiet ${S.warn.otMonthH} u</th><th></th></tr>
+  ${list.map(s=>{const d=otOf(s,day),m=otIn(s,md),lim=m>S.warn.otMonthH*60;return `<tr><td>${esc(s.name)}</td><td>${ROLEAB[s.role]} · N${s.grade}</td><td>${esc(wardName(s.ward))}</td><td class="c"><b>${fmtMin(d)}</b></td>
   <td class="c" style="white-space:nowrap"><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="-60">−1h</button><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="-15">−</button><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="15">+</button><button class="pm" data-act="ot" data-s="${s.id}" data-i="${day}" data-n="60">+1h</button></td>
   <td class="c">${fmtMin(m)}</td><td class="c"><span class="pill p-${lim?"bad":m>S.warn.otMonthH*45?"warn":"ok"}">${lim?"over":Math.round(100*m/(S.warn.otMonthH*60))+"%"}</span></td>
-  <td><button class="btn" data-act="sendot" data-s="${s.id}" ${m?"":"disabled"}>Send to staff</button></td></tr>`}).join("")}</table></div></div>`}
+  <td><button class="btn" data-act="sendot" data-s="${s.id}" ${m?"":"disabled"}>Naar medewerker sturen</button></td></tr>`}).join("")}</table></div></div>`}
 
 /* ---------- approvals ---------- */
-const apMsg=a=>{const s=S.staff.find(x=>x.id===a.staff)||{name:"",email:""};return `To: ${s.email}\nSubject: Please approve: ${a.title}\n\nHello ${s.name},\n\nPlease review and approve or decline in the Staff portal:\n${a.title}\n${a.detail}\n\nThank you.`};
+const apMsg=a=>{const s=S.staff.find(x=>x.id===a.staff)||{name:"",email:""};return `Aan: ${s.email}\nOnderwerp: Graag uw goedkeuring: ${a.title}\n\nBeste ${s.name},\n\nWilt u onderstaande bekijken en goedkeuren of afwijzen in het personeelsportaal:\n${a.title}\n${a.detail}\n\nAlvast bedankt.`};
 function sendRoster(){
   const dates=viewDates(),w=ui.ward;let n=0;
   wardStaff(w).forEach(s=>{const sh=dates.filter(i=>cellCode(s,i)&&!leaveAt(s,i));if(!sh.length)return;
-    const title="Roster "+periodLabel();S.approvals=S.approvals.filter(a=>!(a.staff===s.id&&a.title===title));
+    const title="Rooster "+periodLabel();S.approvals=S.approvals.filter(a=>!(a.staff===s.id&&a.title===title));
     S.approvals.push({id:"a"+Date.now()+n,staff:s.id,kind:"Roster",title,detail:sh.slice(0,40).map(i=>`${dayLabel(i)} ${cellCode(s,i)}`).join(", ")+(sh.length>40?" …":""),status:"Sent",sent:todayIso,answered:"",comment:""});n++});
   return n}
-function approvals(){
+function approvals(){return approvalsBase()+proposalsMgr()}
+function approvalsBase(){
   const list=S.approvals.filter(a=>!ui.af||a.status===ui.af).sort((a,b)=>b.sent.localeCompare(a.sent));
   const cnt=k=>S.approvals.filter(a=>a.status===k).length;
-  return `<div class="tools"><label>Status <select id="afSel"><option value="">All</option>${["Sent","Approved","Declined"].map(x=>`<option ${ui.af===x?"selected":""}>${x}</option>`).join("")}</select></label>
-  <button class="btn pri" data-act="sendroster">Send ${esc(wardName(ui.ward))} roster (${periodLabel()}) for approval</button>
-  <span class="note" style="margin:0">${cnt("Sent")} waiting · ${cnt("Approved")} approved · ${cnt("Declined")} declined. ${esc(ui.msg||"")}</span></div>
-  <div class="card"><div class="scroll"><table><tr><th>Person</th><th>Kind</th><th>Item</th><th>Sent</th><th>Status</th><th>Reply</th><th></th></tr>
-  ${list.map(a=>`<tr><td>${esc(staffName(a.staff))}<div class="mini">${esc((S.staff.find(s=>s.id===a.staff)||{}).email||"")}</div></td><td>${a.kind}</td><td style="white-space:normal;max-width:340px"><b>${esc(a.title)}</b><div class="mini">${esc(a.detail)}</div></td><td>${fmt(a.sent)}</td>
-  <td><span class="pill p-${a.status==="Approved"?"ok":a.status==="Declined"?"bad":"warn"}">${a.status}</span></td><td class="mini" style="white-space:normal">${esc(a.comment)}${a.answered?` <br>${fmt(a.answered)}`:""}</td>
-  <td style="white-space:nowrap"><button class="btn" data-act="apcopy" data-a="${a.id}">Copy message</button> <button class="btn" data-act="apresend" data-a="${a.id}">Resend</button> <button class="x" data-act="apdel" data-a="${a.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">Nothing sent yet. Use the button above, or "Send for approval" in the roster.</td></tr>`}</table></div>
-  <p class="note" id="apmsg">This page can't send email. "Send" puts the item in that person's <b>Staff portal</b> (next tab); "Copy message" gives you the text to paste into an email.</p></div>`}
+  return `<div class="tools"><label>Status <select id="afSel"><option value="">Alle</option>${["Sent","Approved","Declined"].map(x=>`<option value="${x}" ${ui.af===x?"selected":""}>${nl(x)}</option>`).join("")}</select></label>
+  <button class="btn pri" data-act="sendroster">Rooster ${esc(wardName(ui.ward))} (${periodLabel()}) ter goedkeuring versturen</button>
+  <span class="note" style="margin:0">${cnt("Sent")} wachtend · ${cnt("Approved")} goedgekeurd · ${cnt("Declined")} geweigerd. ${esc(ui.msg||"")}</span></div>
+  <div class="card"><div class="scroll"><table><tr><th>Persoon</th><th>Soort</th><th>Onderwerp</th><th>Verstuurd</th><th>Status</th><th>Antwoord</th><th></th></tr>
+  ${list.map(a=>`<tr><td>${esc(staffName(a.staff))}<div class="mini">${esc((S.staff.find(s=>s.id===a.staff)||{}).email||"")}</div></td><td>${nl(a.kind)}</td><td style="white-space:normal;max-width:340px"><b>${esc(a.title)}</b><div class="mini">${esc(a.detail)}</div></td><td>${fmt(a.sent)}</td>
+  <td><span class="pill p-${a.status==="Approved"?"ok":a.status==="Declined"?"bad":"warn"}">${nl(a.status)}</span></td><td class="mini" style="white-space:normal">${esc(a.comment)}${a.answered?` <br>${fmt(a.answered)}`:""}</td>
+  <td style="white-space:nowrap"><button class="btn" data-act="apcopy" data-a="${a.id}">Kopieer bericht</button> <button class="btn" data-act="apresend" data-a="${a.id}">Opnieuw sturen</button> <button class="x" data-act="apdel" data-a="${a.id}">×</button></td></tr>`).join("")||`<tr><td colspan="7">Nog niets verstuurd. Gebruik de knop hierboven of "Ter goedkeuring versturen" in het rooster.</td></tr>`}</table></div>
+  <p class="note" id="apmsg">Deze pagina kan geen e-mail versturen. "Versturen" zet het item in het <b>personeelsportaal</b> van die persoon (volgende tab); "Kopieer bericht" geeft de tekst om in een e-mail te plakken.</p></div>`}
 
-function portal(){
-  const s=S.staff.find(x=>x.id===ui.asStaff)||S.staff[0];if(!s)return "<p>No staff.</p>";
+function portal(){return portalBase()+simCard()}
+function portalBase(){
+  const s=S.staff.find(x=>x.id===ui.asStaff)||S.staff[0];if(!s)return "<p>Geen personeel.</p>";
   const mine=S.approvals.filter(a=>a.staff===s.id),todo=mine.filter(a=>a.status==="Sent"),dts=range(todayIso,addDays(todayIso,13)),m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===todayIso.slice(0,7));
   const myReq=S.requests.filter(r=>r.staff===s.id);
-  return `<div class="tools"><label>Viewing as <select id="asSel">${S.staff.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
-  <span class="note" style="margin:0">Preview of what this person sees. Answers here update the manager's Approvals tab.</span></div>
-  <div class="grid two" style="margin-top:0"><div class="card"><h2>${esc(s.name)}</h2><div class="mini">${s.role} · Grade ${s.grade} (${GRADES[s.grade]}) · ${esc(wardName(s.ward))} · ${esc(groupName(s.group))}<br>${esc(s.email)} · ${esc(s.phone)}</div>
-  <h2 style="margin-top:12px">Waiting for your approval (${todo.length})</h2>
-  ${todo.map(a=>`<div class="card" style="margin-bottom:8px"><b>${esc(a.title)}</b> <span class="mini">· ${a.kind} · sent ${fmt(a.sent)}</span><div class="mini" style="margin:4px 0;white-space:normal">${esc(a.detail)}</div>
-  <div class="tools" style="margin:0"><input data-cm="${a.id}" placeholder="Comment (optional)" style="flex:1"><button class="btn pri" data-act="apans" data-a="${a.id}" data-v="Approved">Approve</button><button class="btn" data-act="apans" data-a="${a.id}" data-v="Declined">Decline</button></div></div>`).join("")||`<p class="mini">Nothing to approve.</p>`}
-  <h2 style="margin-top:12px">Answered</h2>${mine.filter(a=>a.status!=="Sent").map(a=>`<div class="mini">${a.status==="Approved"?"✓":"✗"} ${esc(a.title)} — ${a.status} ${a.answered?fmt(a.answered):""} ${esc(a.comment)}</div>`).join("")||`<p class="mini">–</p>`}</div>
-  <div class="card"><h2>My next 14 days</h2><div style="display:flex;flex-wrap:wrap;gap:4px">${dts.map(i=>{const c=cellCode(s,i),k=code(c);return `<div style="width:52px;text-align:center;border-radius:6px;padding:3px 0;${cstyle(k)}${k?"":";border:1px solid var(--line)"}"><div class="mini" style="font-size:10px">${DAYS[dowOf(i)]} ${+i.slice(8)}</div><b>${c||"–"}</b></div>`}).join("")}</div>
-  <h2 style="margin-top:12px">My overtime this month</h2><p>${fmtMin(otIn(s,md))} <span class="mini">(limit ${S.warn.otMonthH} h)</span></p>
-  <h2>Request time off or a wish</h2><form class="form" id="portalReq"><label>Type<select name="type"><option>Holiday</option><option>Day off</option><option>Shift wish</option><option>Non-standard</option></select></label>
-  <label>From<input type="date" name="from" required></label><label>To<input type="date" name="to" required></label><label>Note<input name="note"></label><button class="btn pri">Submit</button></form>
-  <h2 style="margin-top:12px">My requests</h2>${myReq.map(r=>`<div class="mini">${r.type} ${fmt(r.from)} – ${fmt(r.to)} · <b>${r.status}</b> ${esc(r.note)}</div>`).join("")||`<p class="mini">–</p>`}</div></div>`}
+  return `<div class="tools"><label>Bekijken als <select id="asSel">${S.staff.map(x=>`<option value="${x.id}" ${x.id===s.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">Voorbeeld van wat deze persoon ziet. Antwoorden hier werken het tabblad Goedkeuringen van de planner bij.</span></div>
+  <div class="grid two" style="margin-top:0"><div class="card"><h2>${esc(s.name)}</h2><div class="mini">${nl(s.role)} · Niveau ${s.grade} (${GRADES[s.grade]}) · ${esc(wardName(s.ward))} · ${esc(groupName(s.group))}<br>${esc(s.email)} · ${esc(s.phone)}</div>
+  <h2 style="margin-top:12px">Wacht op uw goedkeuring (${todo.length})</h2>
+  ${todo.map(a=>`<div class="card" style="margin-bottom:8px"><b>${esc(a.title)}</b> <span class="mini">· ${nl(a.kind)} · verstuurd ${fmt(a.sent)}</span><div class="mini" style="margin:4px 0;white-space:normal">${esc(a.detail)}</div>
+  <div class="tools" style="margin:0"><input data-cm="${a.id}" placeholder="Opmerking (optioneel)" style="flex:1"><button class="btn pri" data-act="apans" data-a="${a.id}" data-v="Approved">Goedkeuren</button><button class="btn" data-act="apans" data-a="${a.id}" data-v="Declined">Weigeren</button></div></div>`).join("")||`<p class="mini">Niets om goed te keuren.</p>`}
+  <h2 style="margin-top:12px">Beantwoord</h2>${mine.filter(a=>a.status!=="Sent").map(a=>`<div class="mini">${a.status==="Approved"?"✓":"✗"} ${esc(a.title)} — ${nl(a.status)} ${a.answered?fmt(a.answered):""} ${esc(a.comment)}</div>`).join("")||`<p class="mini">–</p>`}</div>
+  <div class="card"><h2>Mijn komende 14 dagen</h2><div style="display:flex;flex-wrap:wrap;gap:4px">${dts.map(i=>{const c=cellCode(s,i),k=code(c);return `<div style="width:52px;text-align:center;border-radius:6px;padding:3px 0;${cstyle(k)}${k?"":";border:1px solid var(--line)"}"><div class="mini" style="font-size:10px">${DAYS[dowOf(i)]} ${+i.slice(8)}</div><b>${c||"–"}</b></div>`}).join("")}</div>
+  <h2 style="margin-top:12px">Mijn overwerk deze maand</h2><p>${fmtMin(otIn(s,md))} <span class="mini">(limiet ${S.warn.otMonthH} u)</span></p>
+  <h2>Verlof of wens aanvragen</h2><form class="form" id="portalReq"><label>Soort<select name="type"><option value="Holiday">Vakantie</option><option value="Day off">Vrije dag</option><option value="Shift wish">Dienstwens</option><option value="Non-standard">Afwijkend rooster</option></select></label>
+  <label>Van<input type="date" name="from" required></label><label>Tot<input type="date" name="to" required></label><label>Notitie<input name="note"></label><button class="btn pri">Versturen</button></form>
+  <h2 style="margin-top:12px">Mijn verzoeken</h2>${myReq.map(r=>`<div class="mini">${nl(r.type)} ${fmt(r.from)} – ${fmt(r.to)} · <b>${nl(r.status)}</b> ${esc(r.note)}</div>`).join("")||`<p class="mini">–</p>`}</div></div>`}
 
 /* ---------- external resources ---------- */
 function suggestions(){
@@ -629,54 +674,232 @@ function suggestions(){
 function external(){
   const sg=suggestions(),bk=[...S.extBook].sort((a,b)=>a.date.localeCompare(b.date));
   const act=S.extBook.filter(b=>b.status!=="Cancelled");
-  return `<div class="card"><h2>Gaps that could use external staff · ${periodLabel()}</h2>
-  <p>${sg.length?`<b>${sg.length}</b> shift${sg.length>1?"s":""} still short (${sg.reduce((t,x)=>t+x.count,0)} people, ${sg.reduce((t,x)=>t+x.qual,0)} of them qualified).`:"No open gaps in this roster period."}</p>
-  <div class="tools"><button class="btn pri" data-act="extsuggest" ${sg.length?"":"disabled"}>Create booking requests for all gaps</button><span class="note" style="margin:0">Uses the first agency below. Only <b>Confirmed</b> bookings count toward cover.</span></div></div>
-  <div class="card" style="margin-top:14px"><h2>Bookings · requested ${extCost(act.filter(b=>b.status==="Requested"))} · confirmed ${extCost(act.filter(b=>b.status==="Confirmed"))}</h2><div class="scroll"><table>
-  <tr><th>Date</th><th>Ward</th><th>Shift</th><th class="c">People</th><th class="c">Qualified</th><th>Agency</th><th class="c">Cost</th><th>Status</th><th></th></tr>
+  return `<div class="card"><h2>Tekorten waar externe inzet kan helpen · ${periodLabel()}</h2>
+  <p>${sg.length?`<b>${sg.length}</b> dienst${sg.length>1?"en":""} nog onderbezet (${sg.reduce((t,x)=>t+x.count,0)} personen, waarvan ${sg.reduce((t,x)=>t+x.qual,0)} gekwalificeerd).`:"Geen open tekorten in deze roosterperiode."}</p>
+  <div class="tools"><button class="btn pri" data-act="extsuggest" ${sg.length?"":"disabled"}>Boekingsaanvragen maken voor alle tekorten</button><span class="note" style="margin:0">Gebruikt het eerste bureau hieronder. Alleen <b>bevestigde</b> boekingen tellen mee voor de bezetting.</span></div></div>
+  <div class="card" style="margin-top:14px"><h2>Boekingen · aangevraagd ${extCost(act.filter(b=>b.status==="Requested"))} · bevestigd ${extCost(act.filter(b=>b.status==="Confirmed"))}</h2><div class="scroll"><table>
+  <tr><th>Datum</th><th>Afdeling</th><th>Dienst</th><th class="c">Personen</th><th class="c">Gekwalificeerd</th><th>Bureau</th><th class="c">Kosten</th><th>Status</th><th></th></tr>
   ${bk.map(b=>`<tr><td>${fmt(b.date)}</td><td>${esc(wardName(b.ward))}</td><td>${b.shift}</td>
   <td class="c" style="white-space:nowrap"><button class="pm" data-act="bk" data-b="${b.id}" data-f="count" data-n="-1">−</button> <b>${b.count}</b> <button class="pm" data-act="bk" data-b="${b.id}" data-f="count" data-n="1">+</button></td>
   <td class="c" style="white-space:nowrap"><button class="pm" data-act="bk" data-b="${b.id}" data-f="qual" data-n="-1">−</button> <b>${b.qual}</b> <button class="pm" data-act="bk" data-b="${b.id}" data-f="qual" data-n="1">+</button></td>
   <td><select data-bf="agency" data-b="${b.id}">${S.agencies.map(a=>`<option value="${a.id}" ${a.id===b.agency?"selected":""}>${esc(a.name)}</option>`).join("")}</select></td>
-  <td class="c">${extCost([b])}</td><td><select data-bf="status" data-b="${b.id}">${["Requested","Confirmed","Cancelled"].map(x=>`<option ${b.status===x?"selected":""}>${x}</option>`).join("")}</select></td><td><button class="x" data-act="delbook" data-b="${b.id}">×</button></td></tr>`).join("")||`<tr><td colspan="9">No bookings.</td></tr>`}</table></div>
-  <form class="form" id="addBooking" style="margin-top:10px"><label>Ward<select name="ward">${S.wards.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label><label>Date<input type="date" name="date" required></label>
-  <label>Shift<select name="shift">${base().map(b=>`<option>${b.c}</option>`).join("")}</select></label><label>People<input type="number" name="count" min="1" value="1" style="width:70px"></label><label>Qualified<input type="number" name="qual" min="0" value="0" style="width:70px"></label>
-  <label>Agency<select name="agency">${S.agencies.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label><button class="btn">Add booking</button></form></div>
-  <div class="card" style="margin-top:14px"><h2>Agencies</h2><table><tr><th>Name</th><th>Email</th><th class="c">€ / hour</th><th></th></tr>
-  ${S.agencies.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.email)}</td><td class="c">${a.rate}</td><td><button class="btn" data-act="agcopy" data-id="${a.id}">Copy request email</button> <button class="x" data-act="delagency" data-id="${a.id}">×</button></td></tr>`).join("")}</table>
-  <form class="form" id="addAgency" style="margin-top:10px"><label>Name<input name="name" required></label><label>Email<input type="email" name="email"></label><label>€ per hour<input type="number" name="rate" min="0" value="40" style="width:80px"></label><button class="btn">Add agency</button></form>
-  <p class="note" id="agmsg">Email can't be sent from this page — "Copy request email" lists all open requests for that agency so you can paste it.</p></div>`}
+  <td class="c">${extCost([b])}</td><td><select data-bf="status" data-b="${b.id}">${["Requested","Confirmed","Cancelled"].map(x=>`<option value="${x}" ${b.status===x?"selected":""}>${nl(x)}</option>`).join("")}</select></td><td><button class="x" data-act="delbook" data-b="${b.id}">×</button></td></tr>`).join("")||`<tr><td colspan="9">Geen boekingen.</td></tr>`}</table></div>
+  <form class="form" id="addBooking" style="margin-top:10px"><label>Afdeling<select name="ward">${S.wards.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label><label>Datum<input type="date" name="date" required></label>
+  <label>Dienst<select name="shift">${base().map(b=>`<option>${b.c}</option>`).join("")}</select></label><label>Personen<input type="number" name="count" min="1" value="1" style="width:70px"></label><label>Gekwalificeerd<input type="number" name="qual" min="0" value="0" style="width:70px"></label>
+  <label>Bureau<select name="agency">${S.agencies.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label><button class="btn">Boeking toevoegen</button></form></div>
+  <div class="card" style="margin-top:14px"><h2>Bureaus</h2><table><tr><th>Naam</th><th>E-mail</th><th class="c">€ / uur</th><th></th></tr>
+  ${S.agencies.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.email)}</td><td class="c">${a.rate}</td><td><button class="btn" data-act="agcopy" data-id="${a.id}">Kopieer aanvraag-e-mail</button> <button class="x" data-act="delagency" data-id="${a.id}">×</button></td></tr>`).join("")}</table>
+  <form class="form" id="addAgency" style="margin-top:10px"><label>Naam<input name="name" required></label><label>E-mail<input type="email" name="email"></label><label>€ per uur<input type="number" name="rate" min="0" value="40" style="width:80px"></label><button class="btn">Bureau toevoegen</button></form>
+  <p class="note" id="agmsg">E-mail versturen kan niet vanaf deze pagina — "Kopieer aanvraag-e-mail" zet alle open aanvragen voor dat bureau klaar om te plakken.</p></div>`}
 
+
+/* ---------- wijzigingsvoorstellen & simulatie ---------- */
+const staffById=id=>S.staff.find(x=>x.id===id);
+const cellRaw=(sid,i)=>(S.roster[sid]||{})[i]||"";
+const cname=c=>c?((code(c)||{label:c}).label+" ("+c+")"):"vrij";
+const proposalText=ed=>ed.map(e=>`${staffName(e.s)} ${dayLabel(e.i)}: ${cname(e.from)} → ${cname(e.to)}`).join("  ·  ");
+function simulate(ed){
+  const ppl=[...new Set(ed.map(e=>e.s))].map(staffById).filter(Boolean),dd=ed.map(e=>e.i).sort();
+  const win=range(addDays(mondayOf(dd[0]),-7),addDays(mondayOf(dd[dd.length-1]),13));
+  const keys=[...new Set(ed.map(e=>{const s=staffById(e.s);return (s?s.ward:"")+"|"+e.i}))];
+  const snap=()=>{const vio=ppl.flatMap(s=>violations(s,win).filter(v=>v.r!=="gap").map(v=>s.name+": "+v.m)),cov={};
+    keys.forEach(k=>{const [wid,i]=k.split("|"),w=S.wards.find(x=>x.id===wid);if(!w)return;base().forEach(({c,label})=>{cov[k+"|"+c]={w:w.name,i,label,h:have(w,i,c),n:need(w,c),q:haveQ(w,i,c),mq:w.minQual||0}})});return{vio,cov}};
+  const before=snap(),old=ed.map(e=>cellRaw(e.s,e.i));
+  const leave=ed.filter(e=>e.to&&staffById(e.s)&&leaveAt(staffById(e.s),e.i)).map(e=>`${staffName(e.s)}: ${dayLabel(e.i)} is goedgekeurd verlof`);
+  ed.forEach(e=>{const r=S.roster[e.s]||(S.roster[e.s]={});if(e.to)r[e.i]=e.to;else delete r[e.i]});
+  const after=snap();
+  ed.forEach((e,n)=>{const r=S.roster[e.s];if(old[n])r[e.i]=old[n];else delete r[e.i]});
+  const rules=after.vio.filter(x=>!before.vio.includes(x)),gaps=[];
+  Object.entries(after.cov).forEach(([k,a])=>{const b=before.cov[k];if(!b)return;
+    if(a.h<a.n&&a.h<b.h)gaps.push(`${a.w} ${dayLabel(a.i)} ${a.label}: onderbezet (${a.h}/${a.n})`);
+    if(a.q<a.mq&&a.q<b.q)gaps.push(`${a.w} ${dayLabel(a.i)} ${a.label}: te weinig gekwalificeerden (${a.q}/${a.mq})`)});
+  const issues=[...leave,...rules,...gaps];return{ok:!issues.length,issues};
+}
+const simBadge=sm=>sm.ok?`<span class="pill p-ok">✓ Rooster blijft kloppen</span>`:`<span class="pill p-bad">⚠ ${sm.issues.length} probleem${sm.issues.length>1?"en":""}</span>`;
+function addProposal(ed,by){S.proposals.push({id:"p"+Date.now()+Math.floor(Math.random()*999),by,edits:ed,text:proposalText(ed),status:"Concept",created:todayIso})}
+function applyProposal(p){p.edits.forEach(e=>{const r=S.roster[e.s]||(S.roster[e.s]={});if(e.to)r[e.i]=e.to;else delete r[e.i]});p.status="Toegepast"}
+function sendProposal(p,skip){
+  const ids=[...new Set(p.edits.map(e=>e.s))].filter(x=>x!==skip);
+  ids.forEach((id,n)=>S.approvals.push({id:"a"+Date.now()+Math.floor(Math.random()*9999)+n,staff:id,kind:"Wissel",title:"Roosterwijziging",detail:proposalText(p.edits.filter(e=>e.s===id)),status:"Sent",sent:todayIso,answered:"",comment:"",prop:p.id}));
+  p.status=ids.length?"Verstuurd":"Wacht op planner"}
+function updateProposal(id){
+  const p=S.proposals.find(x=>x.id===id);if(!p)return;const it=S.approvals.filter(a=>a.prop===id);
+  if(it.some(a=>a.status==="Declined"))p.status="Geweigerd";
+  else if(it.length&&it.every(a=>a.status==="Approved")){if(p.by==="planner")applyProposal(p);else p.status="Wacht op planner"}}
+const propStyle=()=>{const m={};S.proposals.filter(p=>p.status==="Concept"||p.status==="Verstuurd"||p.status==="Wacht op planner").forEach(p=>p.edits.forEach(e=>m[e.s+"|"+e.i]=p.text));return m};
+function proposalCard(){
+  const list=S.proposals.filter(p=>p.status==="Concept");
+  return `<div class="card no-print" style="margin-top:12px"><h2>Wijzigingslijst (concepten) <span class="pill p-${list.length?"warn":"ok"}">${list.length}</span></h2>
+  ${list.map(p=>{const sm=simulate(p.edits);return `<div class="tools" style="margin:0 0 6px;align-items:flex-start"><span style="flex:1">${esc(p.text)}<div class="mini">${sm.ok?"✓ Rooster blijft kloppen":"⚠ "+esc(sm.issues.join(" · "))}</div></span><button class="x" data-act="propdel" data-id="${p.id}" title="Verwijderen">×</button></div>`}).join("")||`<p class="mini">Leeg. Sleep een dienst naar een andere dag of persoon: de wijziging komt hier als voorstel te staan (stel “Slepen” bovenaan in op “Direct toepassen” om meteen te wijzigen).</p>`}
+  <div class="tools" style="margin:8px 0 0"><button class="btn pri" data-act="propsend" ${list.length?"":"disabled"}>Verstuur lijst (${list.length})</button><span class="note" style="margin:0">Betrokken medewerkers krijgen een verzoek in het Personeelsportaal. Na goedkeuring wordt het rooster aangepast.</span></div></div>`}
+function proposalsMgr(){
+  const list=S.proposals.filter(p=>p.status!=="Concept").sort((a,b)=>b.created.localeCompare(a.created));
+  return `<div class="card" style="margin-top:14px"><h2>Roosterwijzigingen en ruilverzoeken</h2><div class="scroll"><table><tr><th>Wijziging</th><th>Door</th><th>Status</th><th>Controle</th><th></th></tr>
+  ${list.map(p=>{const live=p.status==="Verstuurd"||p.status==="Wacht op planner",sm=live?simulate(p.edits):null;
+   return `<tr><td style="white-space:normal;max-width:420px">${esc(p.text)}</td><td>${p.by==="planner"?"Planner":esc(staffName(p.by))}</td>
+   <td><span class="pill p-${p.status==="Toegepast"?"ok":p.status==="Geweigerd"?"bad":"warn"}">${p.status}</span></td><td class="mini" style="white-space:normal">${sm?(sm.ok?"✓ klopt":"⚠ "+esc(sm.issues.join(" · "))):""}</td>
+   <td style="white-space:nowrap">${p.status==="Wacht op planner"?`<button class="btn pri" data-act="propok" data-id="${p.id}">Goedkeuren</button> <button class="btn" data-act="propno" data-id="${p.id}">Afwijzen</button>`:p.status==="Verstuurd"?`<button class="btn" data-act="propdel" data-id="${p.id}">Intrekken</button>`:`<button class="x" data-act="propdel" data-id="${p.id}">×</button>`}</td></tr>`}).join("")||`<tr><td colspan="5">Nog geen verzonden wijzigingen of ruilverzoeken.</td></tr>`}</table></div></div>`}
+function simState(s){
+  const sim=ui.sim,dts=range(todayIso,addDays(todayIso,13)),mine=dts.filter(i=>cellRaw(s.id,i)&&!leaveAt(s,i));
+  if(!mine.includes(sim.mine))sim.mine=mine[0]||"";
+  const cols=wardStaff(s.ward).filter(x=>x.id!==s.id&&covers(x));if(!cols.some(x=>x.id===sim.coll))sim.coll=(cols[0]||{}).id||"";
+  const free=dts.filter(i=>i!==sim.mine&&!cellRaw(s.id,i)&&!leaveAt(s,i));if(!free.includes(sim.to))sim.to=free[0]||"";
+  let ed=[];const c0=sim.mine?cellRaw(s.id,sim.mine):"";
+  if(sim.mine){
+    if(sim.act==="swap"&&sim.coll){const cb=cellRaw(sim.coll,sim.mine);ed=[{s:s.id,i:sim.mine,from:c0,to:cb},{s:sim.coll,i:sim.mine,from:cb,to:c0}]}
+    else if(sim.act==="move"&&sim.to)ed=[{s:s.id,i:sim.mine,from:c0,to:""},{s:s.id,i:sim.to,from:"",to:c0}];
+    else if(sim.act==="release")ed=[{s:s.id,i:sim.mine,from:c0,to:""}]}
+  return{sim,mine,cols,free,ed}}
+function simCard(){
+  const s=staffById(ui.asStaff)||S.staff[0];if(!s)return "";
+  const {sim,mine,cols,free,ed}=simState(s),sm=ed.length?simulate(ed):null,lbl=i=>`${DAYS[dowOf(i)]} ${dayLabel(i)} – ${cname(cellRaw(s.id,i))}`;
+  const myProps=S.proposals.filter(p=>p.by===s.id);
+  return `<div class="card" style="margin-top:14px"><h2>Simulatie: wil je een dienst wisselen?</h2>
+  <p class="mini">Kies wat je wilt veranderen. Je ziet meteen of het rooster daarna nog klopt (bezetting, gekwalificeerden en jouw regels). Pas als het klopt kun je het verzoek indienen.</p>
+  ${mine.length?`<div class="form"><label>Mijn dienst<select data-sim="mine">${mine.map(i=>`<option value="${i}" ${i===sim.mine?"selected":""}>${esc(lbl(i))}</option>`).join("")}</select></label>
+  <label>Wat wil je?<select data-sim="act"><option value="swap" ${sim.act==="swap"?"selected":""}>Ruilen met collega (zelfde dag)</option><option value="move" ${sim.act==="move"?"selected":""}>Verplaatsen naar andere dag</option><option value="release" ${sim.act==="release"?"selected":""}>Vrij vragen (dienst vervalt)</option></select></label>
+  ${sim.act==="swap"?`<label>Collega<select data-sim="coll">${cols.map(c=>`<option value="${c.id}" ${c.id===sim.coll?"selected":""}>${esc(c.name)} (${esc(cname(cellRaw(c.id,sim.mine)))})</option>`).join("")}</select></label>`:""}
+  ${sim.act==="move"?`<label>Nieuwe dag<select data-sim="to">${free.map(i=>`<option value="${i}" ${i===sim.to?"selected":""}>${DAYS[dowOf(i)]} ${esc(dayLabel(i))}</option>`).join("")}</select></label>`:""}</div>
+  ${sm?`<div style="margin-top:10px">${simBadge(sm)} <span class="mini">${esc(proposalText(ed))}</span>${sm.ok?"":`<ul class="alerts" style="margin-top:6px">${sm.issues.map(x=>`<li class="a-bad">${esc(x)}</li>`).join("")}</ul>`}</div>`:`<p class="mini">Geen geldige keuze mogelijk.</p>`}
+  <div class="tools" style="margin:10px 0 0"><button class="btn pri" data-act="simsubmit" ${sm&&sm.ok?"":"disabled"}>Verzoek indienen</button><span class="note" style="margin:0">${esc(ui.simMsg||"Een collega moet akkoord gaan; daarna keurt de planner het goed.")}</span></div>`:`<p class="mini">Je hebt de komende 14 dagen geen diensten om te wisselen.</p>`}
+  ${myProps.length?`<h2 style="margin-top:12px">Mijn wijzigingsverzoeken</h2>${myProps.map(p=>`<div class="mini">${esc(p.text)} — <b>${p.status}</b></div>`).join("")}`:""}</div>`}
+
+
+/* ---------- kosten ---------- */
+const CR=()=>S.cost;
+const eur=n=>"€ "+Math.round(n).toLocaleString("nl-NL");
+const allowPct=(k,i)=>(k.covers.includes("N")?CR().night:k.covers.includes("E")?CR().eve:0)+(dowOf(i)>=5?CR().weekend:0);
+const shiftMarg=(s,i,c)=>{const k=code(c);if(!k||k.kind!=="work")return 0;return hrs(k)*s.rate*(1+allowPct(k,i)/100)};
+function costOf(s,dates){let hours=0,base=0,allow=0;
+  dates.forEach(i=>{const k=code(cellCode(s,i));if(k&&k.kind==="work"){const hh=hrs(k);hours+=hh;base+=hh*s.rate;allow+=hh*s.rate*allowPct(k,i)/100}});
+  const otMin=otIn(s,dates),ot=otMin/60*s.rate*CR().ot/100;return{hours,base,allow,ot,otMin,total:base+allow+ot}}
+function extCostIn(dates,wid){const set=new Set(dates);let req=0,conf=0;
+  S.extBook.filter(b=>b.status!=="Cancelled"&&set.has(b.date)&&(!wid||b.ward===wid)).forEach(b=>{const c=b.count*shiftHrs(b.shift)*extRate(b);if(b.status==="Confirmed")conf+=c;else req+=c});return{req,conf,total:req+conf}}
+const sum=(a,k)=>a.reduce((t,x)=>t+x[k],0);
+function periodTools(){const V=ui.view;
+  return `<span class="seg">${[["day","Dag"],["week","Week"],["month","Maand"],["quarter","3 maanden"]].map(([k,l])=>`<button class="btn ${V===k?"on":""}" data-act="view" data-v="${k}">${l}</button>`).join("")}</span>
+  <span class="seg"><button class="btn" data-act="nav" data-n="-1">◀</button><button class="btn" data-act="nav" data-n="0">Vandaag</button><button class="btn" data-act="nav" data-n="1">▶</button></span><b>${periodLabel()}</b>`}
+function findSavings(wid){
+  const dates=viewDates().filter(i=>i>=todayIso).slice(0,31),out=[];
+  S.extBook.filter(b=>b.status!=="Cancelled"&&dates.includes(b.date)&&(!wid||b.ward===wid)).forEach(b=>{const w=S.wards.find(x=>x.id===b.ward);if(!w)return;
+    const per=shiftHrs(b.shift)*extRate(b);
+    const cand=coverStaff(b.ward).filter(s=>!S.locked[s.id]&&!isLocked(s,b.date)&&!cellCode(s,b.date)&&(b.qual<b.count||isQual(s,w))).map(s=>({s,c:shiftMarg(s,b.date,b.shift)})).filter(x=>x.c<per).sort((x,y)=>x.c-y.c);
+    for(const {s,c} of cand.slice(0,4)){const ed=[{s:s.id,i:b.date,from:"",to:b.shift}];if(!simulate(ed).ok)continue;
+      out.push({kind:"ext",saving:per-c,text:`${staffName(s.id)} kan ${dayLabel(b.date)} ${cname(b.shift)} intern doen (${eur(c)}) in plaats van extern (${eur(per)})`,ed,book:b.id,qual:isQual(s,w)});break}});
+  S.wards.filter(w=>!wid||w.id===wid).forEach(w=>dates.forEach(i=>base().forEach(({c})=>{
+    const work=coverStaff(w.id).filter(s=>working(s,i,c)&&!S.locked[s.id]&&!isLocked(s,i)&&!leaveAt(s,i)&&cellRaw(s.id,i)===c);
+    const free=coverStaff(w.id).filter(s=>!cellCode(s,i)&&!S.locked[s.id]&&!isLocked(s,i));
+    if(!work.length||!free.length)return;
+    const A=work.map(s=>({s,c:shiftMarg(s,i,c)})).sort((x,y)=>y.c-x.c)[0];
+    const Bs=free.map(s=>({s,c:shiftMarg(s,i,c)})).sort((x,y)=>x.c-y.c);
+    for(const B of Bs.slice(0,3)){if(A.c-B.c<10)break;const ed=[{s:A.s.id,i,from:c,to:""},{s:B.s.id,i,from:"",to:c}];
+      if(simulate(ed).ok){out.push({kind:"swap",saving:A.c-B.c,text:`${staffName(B.s.id)} in plaats van ${staffName(A.s.id)} op ${dayLabel(i)} (${cname(c)}): ${eur(B.c)} i.p.v. ${eur(A.c)}`,ed});break}}})));
+  out.sort((a,b)=>b.saving-a.saving);ui.opt=out.slice(0,15);
+}
+function kosten(){
+  const dates=viewDates(),W=ui.cw,staff=S.staff.filter(s=>!W||s.ward===W);
+  const per=staff.map(s=>({s,...costOf(s,dates)})),ext=extCostIn(dates,W),pt=sum(per,"total")+ext.total;
+  const row=(l,v)=>`<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`;
+  const hrsT=sum(per,"hours");
+  const wardRows=S.wards.filter(w=>!W||w.id===W).map(w=>{const x=per.filter(p=>p.s.ward===w.id),e=extCostIn(dates,w.id),tot=sum(x,"total")+e.total;
+    return `<tr><td>${esc(w.name)}</td><td class="c">${Math.round(sum(x,"hours"))}</td><td class="c">${eur(sum(x,"base"))}</td><td class="c">${eur(sum(x,"allow"))}</td><td class="c">${eur(sum(x,"ot"))}</td><td class="c">${eur(e.total)}</td><td class="c"><b>${eur(tot)}</b></td><td class="c">${w.occ?eur(tot/(w.occ*dates.length)):"–"}</td></tr>`}).join("");
+  const roleRows=ROLES.map(rl=>{const x=per.filter(p=>p.s.role===rl);return x.length?`<tr><td>${nl(rl)}</td><td class="c">${x.length}</td><td class="c">${Math.round(sum(x,"hours"))}</td><td class="c">${eur(sum(x,"total"))}</td><td class="c">${eur(sum(x,"hours")?sum(x,"total")/sum(x,"hours"):0)}</td></tr>`:""}).join("");
+  const mx=Math.max(1,...per.map(p=>p.total));
+  const opt=ui.opt;
+  return `<div class="tools">${periodTools()}<label>Afdeling <select id="cw"><option value="">Alle</option>${S.wards.map(w=>`<option value="${w.id}" ${W===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></label></div>
+  <div class="grid kpis">${row("Totale personeelskosten",eur(pt))}${row("Regulier",eur(sum(per,"base")))}${row("Toeslagen",eur(sum(per,"allow")))}${row("Overwerk ("+fmtMin(sum(per,"otMin"))+")",eur(sum(per,"ot")))}${row("Extern (aangevraagd + bevestigd)",eur(ext.total))}${row("Gemiddeld per uur",eur(hrsT?pt/hrsT:0))}</div>
+  <div class="card" style="margin-top:14px"><h2>Kostenoptimalisatie</h2><div class="tools"><button class="btn pri" data-act="optfind">Zoek besparingen</button><button class="btn" data-act="costauto">Rooster opnieuw invullen, kostenoptimaal</button>${ui.undo?`<button class="btn" data-act="costundo">Ongedaan maken</button>`:""}
+  <span class="note" style="margin:0">${esc(ui.msg||"")}</span></div>
+  <p class="note" style="margin:0 0 8px">“Zoek besparingen” stelt goedkopere invulling voor (interne dekking in plaats van extern, goedkopere collega op dezelfde dienst), alleen als het rooster daarna blijft kloppen. “Opnieuw invullen” wist ongesloten diensten in deze periode en vult ze kostenoptimaal, met behoud van bezetting, kwalificaties en regels.</p>
+  ${opt?(opt.length?`<table><tr><th>Voorstel</th><th class="c">Besparing</th><th></th></tr>${opt.map((o,n)=>`<tr><td style="white-space:normal">${esc(o.text)}</td><td class="c"><b class="ok">${eur(o.saving)}</b></td><td style="white-space:nowrap"><button class="btn" data-act="optapply" data-n="${n}">Toepassen</button> ${o.kind==="swap"?`<button class="btn" data-act="optprop" data-n="${n}">Als voorstel</button>`:""}</td></tr>`).join("")}</table><p class="note">Totale potentiële besparing: <b>${eur(sum(opt,"saving"))}</b> (niet alle voorstellen kunnen tegelijk).</p>`:`<p class="mini">Geen goedkopere invulling gevonden binnen de regels.</p>`):""}</div>
+  <div class="grid two"><div class="card"><h2>Per afdeling</h2><div class="scroll"><table><tr><th>Afdeling</th><th class="c">Uren</th><th class="c">Regulier</th><th class="c">Toeslagen</th><th class="c">Overwerk</th><th class="c">Extern</th><th class="c">Totaal</th><th class="c">Per bezet bed/dag</th></tr>${wardRows}</table></div></div>
+  <div class="card"><h2>Per functie</h2><table><tr><th>Functie</th><th class="c">Aantal</th><th class="c">Uren</th><th class="c">Kosten</th><th class="c">€/uur</th></tr>${roleRows}</table>
+  <h2 style="margin-top:12px">Tarieven en toeslagen</h2><div class="fg">${[["ot","Overwerk (% van uurtarief)"],["eve","Toeslag avond (%)"],["night","Toeslag nacht (%)"],["weekend","Toeslag weekend (%)"]].map(([k,l])=>`<label>${l}<input type="number" data-cost="${k}" value="${CR()[k]}"></label>`).join("")}</div>
+  <p class="note">Het uurtarief per persoon stel je in bij Personeel. Verlof en ziekte zijn niet meegerekend.</p></div></div>
+  <div class="card" style="margin-top:14px"><h2>Kosten per medewerker · ${periodLabel()}</h2><div class="scroll"><table><tr><th>Naam</th><th>Functie</th><th class="c">Tarief</th><th class="c">Uren</th><th class="c">Regulier</th><th class="c">Toeslagen</th><th class="c">Overwerk</th><th class="c">Totaal</th><th style="min-width:120px"></th></tr>
+  ${per.sort((a,b)=>b.total-a.total).map(p=>`<tr><td>${esc(p.s.name)}</td><td>${ROLEAB[p.s.role]} · G${p.s.grade}</td><td class="c">${eur(p.s.rate)}</td><td class="c">${p.hours}</td><td class="c">${eur(p.base)}</td><td class="c">${eur(p.allow)}</td><td class="c">${eur(p.ot)}</td><td class="c"><b>${eur(p.total)}</b></td><td><div class="bar"><i style="width:${Math.round(100*p.total/mx)}%;background:var(--accent)"></i></div></td></tr>`).join("")}</table></div></div>`}
+
+function roosterOpt(){
+  const w=S.wards.find(x=>x.id===ui.ward),dates=viewDates(),st=wardStaff(w.id),per=st.map(s=>costOf(s,dates)),ext=extCostIn(dates,w.id);
+  const base_=sum(per,"base"),allow=sum(per,"allow"),ot=sum(per,"ot"),tot=base_+allow+ot+ext.total,o=ui.opt,tips=[];
+  if(tot&&allow/tot>0.12)tips.push(`Toeslagen zijn ${Math.round(100*allow/tot)}% van de kosten: spreid nacht- en weekenddiensten of geef ze aan een goedkopere gekwalificeerde collega.`);
+  if(ot>0)tips.push(`Overwerk kost ${eur(ot)} (${fmtMin(sum(per,"otMin"))}): herverdeel uren naar collega's met ruimte onder hun weekmaximum.`);
+  if(ext.total>0)tips.push(`Externe inzet kost ${eur(ext.total)}: controleer of interne dekking mogelijk is (zoek besparingen).`);
+  const rl=st.filter(covers).map(s=>s.rate);if(rl.length>1&&Math.max(...rl)>1.4*Math.min(...rl))tips.push(`Tariefspreiding op deze afdeling is groot (${eur(Math.min(...rl))}–${eur(Math.max(...rl))} per uur): vul gewone diensten bij voorkeur met de goedkoopste geschikte kracht.`);
+  return `<div class="card no-print" style="margin-top:12px"><h2>Kosten en besparingen · ${esc(w.name)} · ${eur(tot)}</h2>
+  <p class="mini" style="margin:0 0 6px">Regulier ${eur(base_)} · toeslagen ${eur(allow)} · overwerk ${eur(ot)} · extern ${eur(ext.total)}. Vink “Toon kosten” aan om per dienst te zien wat hij kost (ook in de tooltip).</p>
+  ${tips.length?`<ul class="alerts">${tips.map(x=>`<li class="a-ok">${esc(x)}</li>`).join("")}</ul>`:""}
+  <div class="tools" style="margin:0 0 6px"><button class="btn pri" data-act="optfind" data-w="roster">Zoek besparingen voor deze afdeling</button><span class="note" style="margin:0">Groen omlijnde cellen kunnen goedkoper worden ingevuld zonder dat het rooster ongeldig wordt.</span></div>
+  ${o?(o.length?o.map((x,n)=>`<div class="tools" style="margin:0 0 4px;align-items:flex-start"><span style="flex:1">${esc(x.text)} <b class="ok">−${eur(x.saving)}</b></span><button class="btn" data-act="optapply" data-n="${n}">Toepassen</button>${x.kind==="swap"?`<button class="btn" data-act="optprop" data-n="${n}">Als voorstel</button>`:""}</div>`).join(""):`<p class="mini">Geen goedkopere invulling gevonden.</p>`):""}</div>`}
 /* theatres (unchanged) */
 const clashes=()=>{const set=new Set();S.cases.forEach(a=>S.cases.forEach(b=>{if(a.id<b.id&&a.or===b.or&&a.day===b.day&&a.start<b.start+b.dur&&b.start<a.start+a.dur){set.add(a.id);set.add(b.id)}}));return set};
 const orUtil=o=>pct(S.cases.filter(c=>c.or===o&&c.day===ui.day).reduce((t,c)=>t+c.dur,0),720);
+const telHref=t=>"tel:"+String(t).replace(/[^\d+]/g,"");
+const contactLine=wid=>{const k=S.contacts.find(c=>c.ward===wid)||S.contacts.find(c=>!c.ward);return k?`<a href="mailto:${esc(k.email)}">${esc(k.name)}</a> · <a href="${telHref(k.phone)}">${esc(k.phone)}</a>`:"–"};
+function contactsCard(){
+  return `<div class="card" style="margin-top:14px"><h2>Contactpersonen per afdeling</h2><div class="scroll"><table><tr><th>Naam</th><th>Functie</th><th>Afdeling</th><th>Telefoon</th><th>E-mail</th><th></th></tr>
+  ${S.contacts.map(k=>`<tr><td>${esc(k.name)}</td><td>${esc(k.role)}</td><td>${k.ward?esc(wardName(k.ward)):"Hele ziekenhuis"}</td><td><a href="${telHref(k.phone)}">${esc(k.phone)}</a></td><td><a href="mailto:${esc(k.email)}">${esc(k.email)}</a></td><td><button class="x" data-act="delcontact" data-id="${k.id}" title="Verwijderen">×</button></td></tr>`).join("")||`<tr><td colspan="6">Nog geen contactpersonen.</td></tr>`}</table></div>
+  <form class="form" id="addContact" style="margin-top:10px"><label>Naam<input name="name" required></label><label>Functie<input name="role" placeholder="bijv. Teamleider"></label>
+  <label>Afdeling<select name="ward"><option value="">Hele ziekenhuis</option>${S.wards.map(w=>`<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
+  <label>Telefoon<input name="phone"></label><label>E-mail<input type="email" name="email"></label><button class="btn">Contactpersoon toevoegen</button></form>
+  <p class="note">De telefoonnummers en e-mailadressen zijn links (bellen / mailen). Opent een link niet in jouw viewer, dan staat de gegevens er ook als tekst.</p></div>`}
 function beds(){
-  return `<div class="card"><h2>Bed capacity & 7-day projection</h2><div class="scroll"><table>
-  <tr><th>Ward</th><th class="c">Beds</th><th class="c">Occupied</th><th class="c">Admits/day</th><th class="c">Discharges/day</th><th class="c">Min qualified/shift</th><th class="c">Qualified from grade</th>${DAYS.map((d,i)=>`<th class="c">${i?d:"Today"}</th>`).join("")}</tr>
-  ${S.wards.map(w=>`<tr><td>${esc(w.name)}</td><td class="c"><input type="number" min="1" data-f="beds" data-w="${w.id}" value="${w.beds}"></td>
+  S.rooms=S.rooms||[];
+  return `<div class="card"><h2>Afdelingen, bedden en projectie (7 dagen)</h2><div class="scroll"><table>
+  <tr><th>Naam afdeling</th><th class="c">Bedden</th><th class="c">Bezet</th><th class="c">Opnames/dag</th><th class="c">Ontslagen/dag</th><th class="c">Min. gekwalificeerd/dienst</th><th class="c">Gekwalificeerd vanaf niveau</th>${DAYS.map((d,i)=>`<th class="c">${i?d:"Vandaag"}</th>`).join("")}<th></th></tr>
+  ${S.wards.map(w=>`<tr><td><input data-f="name" data-w="${w.id}" value="${esc(w.name)}" style="width:190px"></td><td class="c"><input type="number" min="1" data-f="beds" data-w="${w.id}" value="${w.beds}"></td>
   <td class="c"><input type="number" min="0" max="${w.beds}" data-f="occ" data-w="${w.id}" value="${w.occ}"></td>
   <td class="c"><input type="number" min="0" data-f="adm" data-w="${w.id}" value="${w.adm}"></td>
   <td class="c"><input type="number" min="0" data-f="dis" data-w="${w.id}" value="${w.dis}"></td>
   <td class="c"><input type="number" min="0" data-f="minQual" data-w="${w.id}" value="${w.minQual}"></td><td class="c"><input type="number" min="1" max="5" data-f="minGrade" data-w="${w.id}" value="${w.minGrade}"></td>
-  ${DAYS.map((_,d)=>{const p=pct(proj(w,d),w.beds);return `<td class="c"><span class="pill p-${tone(p)}">${p}%</span></td>`}).join("")}</tr>`).join("")}</table></div>
-  <p class="note">Projection = current occupancy + (admissions − discharges) × days, capped at capacity. Staffing requirements update automatically.</p></div>`}
+  ${DAYS.map((_,d)=>{const p=pct(proj(w,d),w.beds);return `<td class="c"><span class="pill p-${tone(p)}">${p}%</span></td>`}).join("")}
+  <td><button class="x" data-act="delward" data-id="${w.id}" title="Afdeling verwijderen">×</button></td></tr>`).join("")}</table></div>
+  <form class="form" id="addWard" style="margin-top:10px"><label>Nieuwe afdeling (eigen naam)<input name="name" required placeholder="bijv. Kinderafdeling"></label><label>Bedden<input type="number" name="beds" min="1" value="10" style="width:70px"></label>
+  <label>Patiënten per verpleegkundige<input type="number" name="ratio" min="1" value="5" style="width:70px"></label><button class="btn">Afdeling toevoegen</button></form>
+  <p class="note">Kamers, bedden per kamer en geslachtsbeperkingen stel je in op het tabblad <a data-tab="floor" style="cursor:pointer;text-decoration:underline">Werkvloer</a>.</p>
+  <p class="note">${esc(ui.wmsg||"")} Je kunt elke afdeling hernoemen; de nieuwe naam wordt overal gebruikt. Projectie = huidige bezetting + (opnames − ontslagen) × dagen, begrensd op het aantal bedden.</p></div>`+contactsCard()}
+
+const ROOMTYPES=["Eenpersoonskamer","Tweepersoonskamer","Meerpersoonskamer","Isolatiekamer","IC-box"],SEXES=["Alle","Man","Vrouw"];
+const roomsOf=wid=>S.rooms.filter(r=>r.ward===wid).map(r=>(r.sex=r.sex||"Alle",r.active=r.active!==false,r.num=r.num||r.name,r));
+function syncRooms(wid){const r=roomsOf(wid).filter(x=>x.active);if(!roomsOf(wid).length)return;const w=S.wards.find(x=>x.id===wid);w.beds=Math.max(1,r.reduce((t,x)=>t+x.beds,0));w.occ=Math.min(w.beds,r.reduce((t,x)=>t+Math.min(x.occ,x.beds),0))}
+function floor(){
+  S.rooms=S.rooms||[];const w=S.wards.find(x=>x.id===(ui.rw||S.wards[0].id))||S.wards[0],rs=roomsOf(w.id),adm=ui.floorMode!=="staff",act=rs.filter(r=>r.active);
+  const bedsOf=r=>Array.from({length:r.beds},(_,i)=>`<span class="bd ${i<r.occ?"on":""}" title="Bed ${i+1}${i<r.occ?" · bezet":" · vrij"}"></span>`).join("");
+  const tile=r=>`<div class="room ${r.active?"":"off"} sx-${r.sex}"><div class="rh"><b>${esc(r.num)}</b><span class="pill ${r.sex==="Man"?"p-warn":r.sex==="Vrouw"?"p-bad":"p-ok"}" style="padding:0 6px">${r.sex==="Alle"?"M/V":r.sex==="Man"?"♂ man":"♀ vrouw"}</span></div>
+    <div class="mini">${r.type}${r.note?" · "+esc(r.note):""}</div><div class="bds">${bedsOf(r)}</div><div class="mini">${r.occ}/${r.beds} bezet${r.active?"":" · <b>uit</b>"}</div></div>`;
+  const tot=act.reduce((t,r)=>t+r.beds,0),oc=act.reduce((t,r)=>t+Math.min(r.occ,r.beds),0);
+  return `<style>.floor{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.room{border:2px solid var(--line);border-radius:10px;padding:8px;background:var(--card,#fff)}.room.sx-Man{border-color:#d49a2a}.room.sx-Vrouw{border-color:#c85a7a}.room.off{opacity:.45;border-style:dashed}.rh{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px}.bds{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0}.bd{width:16px;height:10px;border-radius:3px;border:1.5px solid var(--mute);display:inline-block}.bd.on{background:var(--accent);border-color:var(--accent)}</style>
+  <div class="tools"><span class="seg"><button class="btn ${adm?"on":""}" data-act="fmode" data-v="admin">Beheer</button><button class="btn ${adm?"":"on"}" data-act="fmode" data-v="staff">Personeelsweergave</button></span>
+  <label>Afdeling <select id="rwSel">${S.wards.map(x=>`<option value="${x.id}" ${x.id===w.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+  <span class="note" style="margin:0">${rs.length} kamers (${act.length} in gebruik) · ${tot} bedden · ${oc} bezet · ${act.filter(r=>r.sex==="Man").reduce((t,r)=>t+r.beds,0)} bedden mannen · ${act.filter(r=>r.sex==="Vrouw").reduce((t,r)=>t+r.beds,0)} bedden vrouwen</span></div>
+  <div class="card"><h2>Werkvloer · ${esc(w.name)}</h2>${rs.length?`<div class="floor">${rs.map(tile).join("")}</div>`:`<p class="mini">Nog geen kamers. ${adm?"Genereer ze uit het aantal bedden of voeg ze hieronder toe.":"Vraag de beheerder om de werkvloer in te richten."}</p>`}</div>
+  ${adm?`<div class="card" style="margin-top:14px"><h2>Kamers beheren</h2><div class="tools"><button class="btn" data-act="genrooms" data-id="${w.id}">Kamers genereren uit aantal bedden</button><span class="note" style="margin:0">${esc(ui.wmsg||"")} Bedden en bezetting van de afdeling volgen de kamers die <b>aan</b> staan.</span></div>
+  ${rs.length?`<div class="scroll"><table><tr><th>Kamernr.</th><th>Soort</th><th class="c">Bedden</th><th class="c">Bezet</th><th>Geslacht</th><th class="c">Aan</th><th>Opmerking</th><th></th></tr>${rs.map(r=>`<tr><td><input data-rf="num" data-r="${r.id}" value="${esc(r.num)}" style="width:80px"></td>
+  <td><select data-rf="type" data-r="${r.id}">${ROOMTYPES.map(t=>`<option ${r.type===t?"selected":""}>${t}</option>`).join("")}</select></td>
+  <td class="c"><input type="number" min="1" max="12" data-rf="beds" data-r="${r.id}" value="${r.beds}"></td><td class="c"><input type="number" min="0" max="${r.beds}" data-rf="occ" data-r="${r.id}" value="${r.occ}"></td>
+  <td><select data-rf="sex" data-r="${r.id}">${SEXES.map(x=>`<option ${r.sex===x?"selected":""}>${x}</option>`).join("")}</select></td>
+  <td class="c"><input type="checkbox" data-rf="active" data-r="${r.id}" ${r.active?"checked":""}></td>
+  <td><input data-rf="note" data-r="${r.id}" value="${esc(r.note||"")}" placeholder="bijv. zuurstof, monitoring"></td><td><button class="x" data-act="delroom" data-id="${r.id}" title="Kamer verwijderen">×</button></td></tr>`).join("")}</table></div>`:""}
+  <form class="form" id="addRoom" style="margin-top:10px"><input type="hidden" name="ward" value="${w.id}"><label>Kamernummer<input name="num" required placeholder="bijv. 214" style="width:90px"></label>
+  <label>Soort<select name="type">${ROOMTYPES.map(t=>`<option>${t}</option>`).join("")}</select></label><label>Bedden<input type="number" name="beds" min="1" max="12" value="1" style="width:70px"></label>
+  <label>Geslacht<select name="sex">${SEXES.map(x=>`<option>${x}</option>`).join("")}</select></label><button class="btn">Kamer toevoegen</button></form></div>`:""}`}
 function theatres(){
   const cl=clashes();const dayCases=S.cases.filter(c=>c.day===ui.day);
-  return `<div class="tools"><label>Day <select id="daySel">${DAYS.map((d,i)=>`<option value="${i}" ${i===ui.day?"selected":""}>${d} ${dateOf(i)}</option>`).join("")}</select></label></div>
-  <div class="card"><h2>Operating theatres · 07:00–19:00</h2>
+  return `<div class="tools"><label>Dag <select id="daySel">${DAYS.map((d,i)=>`<option value="${i}" ${i===ui.day?"selected":""}>${d} ${dateOf(i)}</option>`).join("")}</select></label></div>
+  <div class="card"><h2>Operatiekamers · 07:00–19:00</h2>
   <div class="tl">${[...Array(13).keys()].map(i=>`<span style="left:${i/12*100}%">${String(7+i).padStart(2,"0")}</span>`).join("")}</div>
-  ${S.ors.map((o,i)=>`<div class="or"><div class="n">${esc(o)}<br><span class="note" style="margin:0">${orUtil(i)}% booked</span></div><div class="lane">${dayCases.filter(c=>c.or===i).map(c=>`<div class="blk ${cl.has(c.id)?"clash":""}" data-act="delcase" data-c="${c.id}" title="${esc(c.label)} · ${esc(c.surgeon)} · ${hm(c.start)}–${hm(c.start+c.dur)} (click to remove)" style="left:${(c.start-420)/720*100}%;width:${c.dur/720*100}%">${esc(c.label)}</div>`).join("")}</div></div>`).join("")}
-  <p class="note">Red blocks overlap another case in the same room. Click a block to remove it.</p></div>
-  <div class="card" style="margin-top:14px"><h2>Book a case</h2><form class="form" id="addCase">
-  <label>Procedure<input name="label" required placeholder="e.g. Cholecystectomy"></label><label>Surgeon<input name="surgeon" required placeholder="Dr. …"></label>
-  <label>Room<select name="or">${S.ors.map((o,i)=>`<option value="${i}">${esc(o)}</option>`).join("")}</select></label>
+  ${S.ors.map((o,i)=>`<div class="or"><div class="n">${esc(o)}<br><span class="note" style="margin:0">${orUtil(i)}% geboekt</span></div><div class="lane">${dayCases.filter(c=>c.or===i).map(c=>`<div class="blk ${cl.has(c.id)?"clash":""}" data-act="delcase" data-c="${c.id}" title="${esc(c.label)} · ${esc(c.surgeon)} · ${hm(c.start)}–${hm(c.start+c.dur)} (klik om te verwijderen)" style="left:${(c.start-420)/720*100}%;width:${c.dur/720*100}%">${esc(c.label)}</div>`).join("")}</div></div>`).join("")}
+  <p class="note">Rode blokken overlappen een andere ingreep in dezelfde zaal. Klik op een blok om het te verwijderen.</p></div>
+  <div class="card" style="margin-top:14px"><h2>Ingreep boeken</h2><form class="form" id="addCase">
+  <label>Ingreep<input name="label" required placeholder="bijv. Galblaasverwijdering"></label><label>Chirurg<input name="surgeon" required placeholder="Dr. …"></label>
+  <label>Zaal<select name="or">${S.ors.map((o,i)=>`<option value="${i}">${esc(o)}</option>`).join("")}</select></label>
   <label>Start<input type="time" name="start" value="08:00" min="07:00" max="18:00" required></label>
-  <label>Minutes<input type="number" name="dur" value="90" min="15" step="15" required></label><button class="btn pri">Book on ${DAYS[ui.day]}</button></form></div>`}
+  <label>Minuten<input type="number" name="dur" value="90" min="15" step="15" required></label><button class="btn pri">Boeken op ${DAYS[ui.day]}</button></form></div>`}
 
 
-const TABS=[["overview","Overview",overview],["people","People",people],["requests","Holidays & requests",requests],["roster","Staff roster",roster],["overtime","Overtime",overtime],["approvals","Approvals",approvals],["portal","Staff portal",portal],["external","External",external],["beds","Beds",beds],["theatres","Theatres",theatres],["rules","Rules & codes",rules],["report","Report",report]];
+const TABS=[["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
-  document.getElementById("sub").textContent=`Week of ${fmt(weekIso(0))} · demo data, saved in this browser`;
+  document.getElementById("sub").textContent=`Week van ${fmt(weekIso(0))} · demodata, opgeslagen in deze browser`;
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
   bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
@@ -691,29 +914,31 @@ document.addEventListener("click",e=>{
   if(t.classList.contains("rc")){const s=S.staff.find(x=>x.id===t.dataset.s);if(t.classList.contains("lv")||isLocked(s,t.dataset.i))return;
     const m=document.createElement("div");m.id="cmenu";m.style.left=Math.min(e.clientX,innerWidth-240)+"px";m.style.top=Math.min(e.clientY,innerHeight-160)+"px";
     const otv=otOf(s,t.dataset.i);
-    m.innerHTML=`<div style="grid-column:1/-1;font-size:11px;color:var(--mute);padding:2px 4px">Overtime ${fmtMin(otv)}</div><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="-15">−15m</button><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="15">+15m</button><span></span><button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="">–</button>`+codeDefs().map(k=>`<button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="${esc(k.c)}" title="${esc(k.label)}" style="${cstyle(k)}">${esc(k.c)}</button>`).join("");
+    m.innerHTML=`<div style="grid-column:1/-1;font-size:11px;color:var(--mute);padding:2px 4px">Overwerk ${fmtMin(otv)}</div><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="-15">−15m</button><button data-act="ot" data-s="${s.id}" data-i="${t.dataset.i}" data-n="15">+15m</button><span></span><button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="">–</button>`+codeDefs().map(k=>`<button data-act="menupick" data-s="${s.id}" data-i="${t.dataset.i}" data-v="${esc(k.c)}" title="${esc(k.label)}" style="${cstyle(k)}">${esc(k.c)}</button>`).join("");
     document.body.appendChild(m);return}
   if(t.closest("#cmenu")){const mm=document.getElementById("cmenu");if(mm)mm.remove()}
   if(t.id==="reset"){initDemo();ui.editing=null;return render()}
   if(t.dataset.tab){ui.tab=t.dataset.tab;return render()}
   const a=t.dataset.act;
-  if(a==="print"){try{window.print()}catch(x){}const m=document.getElementById("repmsg");if(m)m.textContent="If nothing opened, your viewer blocks printing here — use 'Copy as text' or your browser's Print.";return}
-  if(a==="copyrep"){const m=document.getElementById("repmsg");navigator.clipboard.writeText(reportText()).then(()=>m.textContent="Copied.",()=>m.textContent="Copy was blocked — select the report and copy manually.");return}
-  if(a==="tpl"){const m=document.getElementById("tplmsg-"+t.dataset.k),hd=COLS[t.dataset.k].replace(/ \([^)]*\)/g,"").split(", ").join(",");navigator.clipboard.writeText(hd).then(()=>m.textContent="Copied — paste into row 1 of a sheet.",()=>m.textContent=hd);return}
+  if(a==="print"){try{window.print()}catch(x){}const m=document.getElementById("repmsg");if(m)m.textContent="Als er niets openging, blokkeert deze weergave het printen — gebruik 'Kopieer als tekst' of de printfunctie van je browser.";return}
+  if(a==="pdf"){exportPdf("report","repmsg");return}
+  if(a==="pdfroster"){exportPdf("roster","rostermsg");return}
+  if(a==="copyrep"){const m=document.getElementById("repmsg");navigator.clipboard.writeText(reportText()).then(()=>m.textContent="Gekopieerd.",()=>m.textContent="Kopiëren geblokkeerd — selecteer het rapport en kopieer handmatig.");return}
+  if(a==="tpl"){const m=document.getElementById("tplmsg-"+t.dataset.k),hd=COLS[t.dataset.k].replace(/ \([^)]*\)/g,"").split(", ").join(",");navigator.clipboard.writeText(hd).then(()=>m.textContent="Gekopieerd — plak in rij 1 van een blad.",()=>m.textContent=hd);return}
   if(a==="impcancel"){delete ui.imp[t.dataset.k];return render()}
   if(a==="impapply")return applyImport(t.dataset.k);
-  if(a==="apcopy"){const m=document.getElementById("apmsg");navigator.clipboard.writeText(apMsg(S.approvals.find(x=>x.id===t.dataset.a))).then(()=>m.textContent="Message copied.",()=>m.textContent="Copy was blocked by the viewer.");return}
+  if(a==="apcopy"){const m=document.getElementById("apmsg");navigator.clipboard.writeText(apMsg(S.approvals.find(x=>x.id===t.dataset.a))).then(()=>m.textContent="Bericht gekopieerd.",()=>m.textContent="Kopiëren is geblokkeerd door de weergave.");return}
   if(a==="agcopy"){const ag=S.agencies.find(x=>x.id===t.dataset.id),m=document.getElementById("agmsg");
-    const txt=`To: ${ag.email}\nSubject: Staffing request\n\nWe would like to book:\n`+S.extBook.filter(b=>b.agency===ag.id&&b.status==="Requested").map(b=>`- ${fmt(b.date)} · ${wardName(b.ward)} · shift ${b.shift} · ${b.count} people (${b.qual} qualified, grade ${(S.wards.find(w=>w.id===b.ward)||{}).minGrade}+)`).join("\n")+"\n\nPlease confirm availability.";
-    navigator.clipboard.writeText(txt).then(()=>m.textContent="Email text copied.",()=>m.textContent="Copy was blocked by the viewer.");return}
+    const txt=`Aan: ${ag.email}\nOnderwerp: Personeelsaanvraag\n\nWij willen graag boeken:\n`+S.extBook.filter(b=>b.agency===ag.id&&b.status==="Requested").map(b=>`- ${fmt(b.date)} · ${wardName(b.ward)} · dienst ${b.shift} · ${b.count} personen (${b.qual} gekwalificeerd, niveau ${(S.wards.find(w=>w.id===b.ward)||{}).minGrade}+)`).join("\n")+"\n\nPlease confirm availability.";
+    navigator.clipboard.writeText(txt).then(()=>m.textContent="E-mailtekst gekopieerd.",()=>m.textContent="Kopiëren is geblokkeerd door de weergave.");return}
   if(a==="autofill")autofill(ui.ward);
   else if(a==="ot"){const o=S.overtime[t.dataset.s]||(S.overtime[t.dataset.s]={}),v=Math.min(1440,Math.max(0,(o[t.dataset.i]||0)+ +t.dataset.n));if(v)o[t.dataset.i]=v;else delete o[t.dataset.i]}
   else if(a==="sendot"){const s=S.staff.find(x=>x.id===t.dataset.s),md=range(ui.otDay.slice(0,8)+"01",ui.otDay.slice(0,8)+"31").filter(i=>i.slice(0,7)===ui.otDay.slice(0,7));
-    S.approvals.push({id:"a"+Date.now(),staff:s.id,kind:"Overtime",title:"Overtime "+fmtMin(otIn(s,md)),detail:md.filter(i=>otOf(s,i)).map(i=>`${dayLabel(i)} ${fmtMin(otOf(s,i))}`).join(", "),status:"Sent",sent:todayIso,answered:"",comment:""})}
-  else if(a==="sendroster"){const n=sendRoster();ui.msg=`Sent ${n} roster approvals for ${wardName(ui.ward)}.`;ui.tab="approvals"}
+    S.approvals.push({id:"a"+Date.now(),staff:s.id,kind:"Overtime",title:"Overwerk "+fmtMin(otIn(s,md)),detail:md.filter(i=>otOf(s,i)).map(i=>`${dayLabel(i)} ${fmtMin(otOf(s,i))}`).join(", "),status:"Sent",sent:todayIso,answered:"",comment:""})}
+  else if(a==="sendroster"){const n=sendRoster();ui.msg=`${n} roosterverzoeken verstuurd voor ${wardName(ui.ward)}.`;ui.tab="approvals"}
   else if(a==="apresend"){const x=S.approvals.find(v=>v.id===t.dataset.a);x.status="Sent";x.sent=todayIso;x.answered="";x.comment=""}
   else if(a==="apdel")S.approvals=S.approvals.filter(v=>v.id!==t.dataset.a);
-  else if(a==="apans"){const x=S.approvals.find(v=>v.id===t.dataset.a),c=document.querySelector(`[data-cm="${t.dataset.a}"]`);x.status=t.dataset.v;x.answered=todayIso;x.comment=c?c.value.trim():""}
+  else if(a==="apans"){const x=S.approvals.find(v=>v.id===t.dataset.a),c=document.querySelector(`[data-cm="${t.dataset.a}"]`);x.status=t.dataset.v;x.answered=todayIso;x.comment=c?c.value.trim():"";if(x.prop)updateProposal(x.prop)}
   else if(a==="extsuggest"){const ag=S.agencies[0];suggestions().forEach((x,n)=>S.extBook.push({id:"x"+Date.now()+n,...x,agency:ag?ag.id:"",status:"Requested"}))}
   else if(a==="bk"){const b=S.extBook.find(x=>x.id===t.dataset.b);b[t.dataset.f]=Math.max(t.dataset.f==="count"?1:0,b[t.dataset.f]+ +t.dataset.n);if(b.qual>b.count)b.qual=b.count}
   else if(a==="delbook")S.extBook=S.extBook.filter(x=>x.id!==t.dataset.b);
@@ -733,6 +958,27 @@ document.addEventListener("click",e=>{
   else if(a==="delseason"){S.seasons=S.seasons.filter(x=>x.id!==t.dataset.id);ui.season=S.seasons[0].id}
   else if(a==="delcode")S.custom=S.custom.filter(c=>c.c!==t.dataset.c);
   else if(a==="applydef")S.staff.forEach(s=>Object.assign(s,S.defaults));
+  else if(a==="delward"){const id=t.dataset.id;if(wardStaff(id).length){ui.wmsg="Verplaats of verwijder eerst het personeel van deze afdeling.";}else if(S.wards.length<2){ui.wmsg="Er moet minstens één afdeling blijven."}else{S.wards=S.wards.filter(x=>x.id!==id);S.contacts=S.contacts.filter(k=>k.ward!==id);S.extBook=S.extBook.filter(b=>b.ward!==id);if(ui.ward===id)ui.ward=S.wards[0].id;if(ui.pw===id)ui.pw="";ui.wmsg=""}}
+  else if(a==="optfind"){findSavings(t.dataset.w==="roster"?ui.ward:ui.cw);ui.msg=""}
+  else if(a==="optapply"||a==="optprop"){const o=ui.opt[+t.dataset.n];
+    if(a==="optprop")addProposal(o.ed,"planner");
+    else{o.ed.forEach(x=>{const rr=S.roster[x.s]||(S.roster[x.s]={});if(x.to)rr[x.i]=x.to;else delete rr[x.i]});
+      if(o.book){const b=S.extBook.find(x=>x.id===o.book);if(b){b.count--;if(o.qual&&b.qual>0)b.qual--;if(b.qual>b.count)b.qual=b.count;if(b.count<1)b.status="Cancelled"}}}
+    ui.opt.splice(+t.dataset.n,1);ui.msg=a==="optprop"?"Toegevoegd aan de wijzigingslijst (tabblad Rooster).":"Toegepast."}
+  else if(a==="costauto"){const dates=viewDates(),costAll=()=>S.staff.reduce((t,s)=>t+costOf(s,dates).total,0)+extCostIn(dates).total,before=costAll();
+    ui.undo=JSON.stringify(S.roster);
+    S.staff.forEach(s=>{if(!covers(s)||S.locked[s.id])return;dates.forEach(i=>{const k=code((S.roster[s.id]||{})[i]);if(k&&k.kind==="work"&&!isLocked(s,i)&&!(S.lockPast&&i<todayIso))delete S.roster[s.id][i]})});
+    autofillAll(dates,"kosten");const after=costAll();ui.msg=`Kosten ${eur(before)} → ${eur(after)} (${after<=before?"besparing "+eur(before-after):"meerkosten "+eur(after-before)}).`}
+  else if(a==="costundo"){S.roster=JSON.parse(ui.undo);ui.undo="";ui.msg="Ongedaan gemaakt."}
+  else if(a==="propdel"){const id=t.dataset.id;S.proposals=S.proposals.filter(x=>x.id!==id);S.approvals=S.approvals.filter(x=>x.prop!==id)}
+  else if(a==="propsend"){const l=S.proposals.filter(x=>x.status==="Concept");l.forEach(x=>sendProposal(x));ui.msg=`${l.length} wijziging(en) verstuurd naar de betrokken medewerkers.`}
+  else if(a==="propok"){const x=S.proposals.find(v=>v.id===t.dataset.id);applyProposal(x)}
+  else if(a==="propno"){const x=S.proposals.find(v=>v.id===t.dataset.id);x.status="Geweigerd"}
+  else if(a==="simsubmit"){const s=staffById(ui.asStaff),st=simState(s);if(st.ed.length&&simulate(st.ed).ok){addProposal(st.ed,s.id);const p=S.proposals[S.proposals.length-1];sendProposal(p,s.id);ui.simMsg=p.status==="Verstuurd"?"Verzoek ingediend: de collega moet eerst akkoord gaan.":"Verzoek ingediend: wacht op goedkeuring van de planner."}}
+  else if(a==="genrooms"){const id=t.dataset.id,w=S.wards.find(x=>x.id===id);if(S.rooms.some(r=>r.ward===id)){ui.wmsg="Deze afdeling heeft al kamers."}else{let left=w.beds,occ=w.occ,n=1;while(left>0){const b=Math.min(4,left);const o=Math.min(b,occ);S.rooms.push({id:"r"+Date.now()+n,ward:id,num:String(S.wards.findIndex(x=>x.id===id)+1)+String(n).padStart(2,"0"),sex:"Alle",active:true,type:b===1?"Eenpersoonskamer":b===2?"Tweepersoonskamer":"Meerpersoonskamer",beds:b,occ:o,note:""});left-=b;occ-=o;n++}}}
+  else if(a==="delroom"){const r=S.rooms.find(x=>x.id===t.dataset.id);S.rooms=S.rooms.filter(x=>x!==r);syncRooms(r.ward)}
+  else if(a==="fmode")ui.floorMode=t.dataset.v
+  else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
   else return;
   save();render();
@@ -744,30 +990,42 @@ document.addEventListener("drop",e=>{const c=e.target.closest&&e.target.closest(
   const A=ui.drag,B={s:c.dataset.s,i:c.dataset.i};ui.drag=null;if(A.s===B.s&&A.i===B.i)return render();
   const sb=S.staff.find(x=>x.id===B.s);if(c.classList.contains("lv")||isLocked(sb,B.i))return render();
   const ra=S.roster[A.s]||(S.roster[A.s]={}),rb=S.roster[B.s]||(S.roster[B.s]={}),ca=ra[A.i],cb=rb[B.i];
-  rb[B.i]=ca;if(!e.shiftKey){if(cb)ra[A.i]=cb;else delete ra[A.i]}
-  const sa=S.staff.find(x=>x.id===A.s),n=new Set([...violations(sa),...violations(sb)].filter(v=>v.r!=="gap").map(v=>v.m)).size;
-  ui.msg=`${e.shiftKey?"Copied":cb?"Swapped":"Moved"} ${ca}: ${staffName(A.s)} ${dayLabel(A.i)} → ${staffName(B.s)} ${dayLabel(B.i)}. ${n?n+" rule issue(s) for these people — hover red cells.":"No rule issues."}`;
+  const sa=S.staff.find(x=>x.id===A.s),c1=ca||"",c2=cb||"";
+  const ed=e.shiftKey?[{s:B.s,i:B.i,from:c2,to:c1}]:[{s:A.s,i:A.i,from:c1,to:c2},{s:B.s,i:B.i,from:c2,to:c1}];
+  if(S.dragMode==="voorstel"){addProposal(ed,"planner");const sm=simulate(ed);ui.msg=`Toegevoegd aan de wijzigingslijst: ${proposalText(ed)}. ${sm.ok?"Het rooster blijft kloppen.":"Let op: "+sm.issues.length+" probleem(en) — zie de lijst onder het rooster."}`;save();return render()}
+  ed.forEach(x=>{const r=S.roster[x.s]||(S.roster[x.s]={});if(x.to)r[x.i]=x.to;else delete r[x.i]});
+  const n=new Set([...violations(sa),...violations(sb)].filter(v=>v.r!=="gap").map(v=>v.m)).size;
+  ui.msg=`${e.shiftKey?"Gekopieerd":cb?"Gewisseld":"Verplaatst"}: ${staffName(A.s)} ${dayLabel(A.i)} → ${staffName(B.s)} ${dayLabel(B.i)}. ${n?n+" regelprobleem(en) voor deze personen — beweeg over rode cellen.":"Geen regelproblemen."}`;
   save();render()});
 document.addEventListener("change",e=>{
   const t=e.target,d=t.dataset;
   if(d.imp){const f=t.files[0];if(!f)return;const k=d.imp;
-    readFile(f).then(rows=>{ui.imp[k]=Object.assign({name:f.name},k==="people"?buildPeople(rows):buildRequests(rows));render()}).catch(x=>{ui.imp[k]={name:f.name,err:"Could not read file: "+x.message,items:[],errs:[]};render()});return}
+    readFile(f).then(rows=>{ui.imp[k]=Object.assign({name:f.name},k==="people"?buildPeople(rows):buildRequests(rows));render()}).catch(x=>{ui.imp[k]={name:f.name,err:"Bestand kon niet gelezen worden: "+x.message,items:[],errs:[]};render()});return}
   if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="D"}));save();return render()}
-  const ui2={wardSel:"ward",groupSel:"group",roleSel:"role",pr:"pr",ow:"ow",otDay:"otDay",afSel:"af",asSel:"asStaff",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
+  const ui2={cw:"cw",wardSel:"ward",groupSel:"group",roleSel:"role",pr:"pr",ow:"ow",otDay:"otDay",afSel:"af",asSel:"asStaff",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
   if(ui2){ui[ui2]=ui2==="day"?+t.value:t.value;return render()}
+  if(t.id==="dragMode"){S.dragMode=t.value;save();return render()}
+  if(d.sim){ui.sim[d.sim]=t.value;ui.simMsg="";return render()}
   if(d.bf){const b=S.extBook.find(x=>x.id===d.b);b[d.bf]=t.value;save();return render()}
+  if(d.sc){ui.showCost=t.checked;return render()}
+  if(d.cost){S.cost[d.cost]=Math.max(0,+t.value||0);save();return render()}
   if(d.warn){S.warn[d.warn]=Math.max(0,+t.value||0);save();return render()}
   if(d.lk){S.lockPast=t.checked;save();return render()}
   if(d.rep){ui.rep[d.rep]=t.value;return render()}
   if(d.sec){ui.rep.secs[d.sec]=t.checked?1:0;return render()}
   if(d.def){S.defaults[d.def]=t.type==="checkbox"?t.checked:Math.max(0,+t.value||0);return save()}
   if(d.g){const g=S.groups.find(x=>x.id===d.id);if(d.g==="name")g.name=t.value.trim()||g.name;else g.together=t.checked;save();return render()}
-  if(d.f){const w=S.wards.find(x=>x.id===d.w);w[d.f]=Math.max(0,+t.value||0);if(w.occ>w.beds)w.occ=w.beds;save();render()}
+  if(d.rf){const r=S.rooms.find(x=>x.id===d.r);if(d.rf==="beds")r.beds=Math.max(1,+t.value||1);else if(d.rf==="occ")r.occ=Math.max(0,+t.value||0);else if(d.rf==="active")r.active=t.checked;else r[d.rf]=t.value;r.occ=Math.min(r.occ,r.beds);syncRooms(r.ward);save();return render()}
+  if(t.id==="rwSel"){ui.rw=t.value;return render()}
+  if(d.f){const w=S.wards.find(x=>x.id===d.w);if(d.f==="name"){w.name=t.value.trim()||w.name;save();return render()}w[d.f]=Math.max(0,+t.value||0);if(w.occ>w.beds)w.occ=w.beds;save();render()}
 });
 document.addEventListener("submit",e=>{
   e.preventDefault();const f=new FormData(e.target),id=e.target.id,num=k=>Math.max(0,+f.get(k)||0);
-  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),role:f.get("role"),grade:+f.get("grade")||3,maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
+  if(id==="personForm"){const o={name:f.get("name").trim(),email:f.get("email").trim(),phone:f.get("phone").trim(),ward:f.get("ward"),group:f.get("group"),role:f.get("role"),grade:+f.get("grade")||3,rate:Math.max(1,+f.get("rate")||defRate({role:f.get("role"),grade:+f.get("grade")||3})),maxDay:Math.max(1,num("maxDay")),maxWeek:Math.max(1,num("maxWeek")),minRest:num("minRest"),maxGap:num("maxGap"),noDouble:f.has("noDouble"),allowed:f.getAll("allowed"),offDays:f.getAll("off").map(Number),note:f.get("note").trim()};
     if(ui.editing==="new")S.staff.push({id:"s"+Date.now(),...o});else Object.assign(S.staff.find(s=>s.id===ui.editing),o);ui.editing=null;norm()}
+  if(id==="addRoom"){const wid=f.get("ward");S.rooms.push({id:"r"+Date.now(),ward:wid,num:f.get("num").trim(),sex:f.get("sex"),active:true,type:f.get("type"),beds:Math.min(12,Math.max(1,num("beds"))),occ:0,note:""});syncRooms(wid)}
+  if(id==="addWard")S.wards.push({id:"w"+Date.now(),name:f.get("name").trim(),beds:Math.max(1,num("beds")),occ:0,ratio:Math.max(1,num("ratio")),adm:1,dis:1,minQual:1,minGrade:3});
+  if(id==="addContact")S.contacts.push({id:"k"+Date.now(),ward:f.get("ward"),name:f.get("name").trim(),role:f.get("role").trim(),phone:f.get("phone").trim(),email:f.get("email").trim()});
   if(id==="addAgency")S.agencies.push({id:"ag"+Date.now(),name:f.get("name").trim(),email:f.get("email").trim(),rate:num("rate")});
   if(id==="addBooking")S.extBook.push({id:"x"+Date.now(),ward:f.get("ward"),date:f.get("date"),shift:f.get("shift"),count:Math.max(1,num("count")),qual:Math.min(num("qual"),Math.max(1,num("count"))),agency:f.get("agency"),status:"Requested"});
   if(id==="portalReq"){const from=f.get("from");S.requests.push({id:"r"+Date.now(),staff:ui.asStaff,type:f.get("type"),from,to:f.get("to")<from?from:f.get("to"),prio:1,shift:"",note:f.get("note").trim(),status:"Pending"})}
