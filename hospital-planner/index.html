@@ -1078,7 +1078,8 @@ function dagstart(){
   const mx=Math.max(1,...rat.flatMap(x=>x.sh.map(s=>Math.max(s.r,s.tr))))*1.1,col=(r,tr)=>r>tr?"#d9534f":r>tr*.85?"#e0a526":"var(--accent)";
   const chartCard=`<div class="card" style="margin-bottom:14px"><h2>Grafiek: bedbezetting en ratio · ${dayLabel(dayI)}${ui.dsPct==null?"":` · verwachting ${ui.dsPct}%`}</h2><div class="grid two"><div><h3 style="margin:0 0 6px;font-size:14px">Bedbezetting per afdeling</h3>${rat.map(x=>{const p=x.tot?x.oc/x.tot*100:0;return `<div style="display:grid;grid-template-columns:140px 1fr;gap:10px;align-items:center;margin:7px 0;font-size:13px"><span>${esc(x.w.name)}</span>${tbar(p,p>=95?"#d9534f":p>=80?"#e0a526":"var(--accent)",`${x.oc} / ${x.tot} bedden · ${Math.round(p)}%`)}</div>`}).join("")}</div>
   <div><h3 style="margin:0 0 6px;font-size:14px">Patiënten per verpleegkundige (streep = norm)</h3>${rat.map(x=>`<div style="margin:6px 0;font-size:13px"><b>${esc(x.w.name)}</b>${x.sh.map(s=>`<div style="display:grid;grid-template-columns:60px 1fr;gap:10px;align-items:center;margin:4px 0"><span class="mini">${s.l}</span>${tbar(s.r/mx*100,col(s.r,s.tr),`${s.r.toFixed(1).replace(".",",")} pat./vpk${s.r>s.tr?" ⚠":""}`,24,s.tr/mx*100,`norm ${s.tr}`)}</div>`).join("")}</div>`).join("")}</div></div></div>`;
-  return `<h2 style="margin:0 0 8px">Vandaag · ${dayLabel(todayIso)}</h2>${bedCard}${chartCard}
+  const hd=range(todayIso,addDays(todayIso,6)),headCards=`<div class="card" style="margin-bottom:14px"><h2>Aanwezigheid hoofdverpleegkundige</h2><div class="scroll"><table><tr><th>Afdeling</th>${hd.map(i=>`<th class="c">${dayLabel(i).split(" ").slice(0,2).join(" ")}</th>`).join("")}</tr>${S.wards.map(w=>`<tr><td>${esc(w.name)}</td>${hd.map(i=>{const v=headIn(w.id,i);return `<td class="c"><button class="btn" data-act="headtoggle" data-w="${w.id}" data-d="${i}" style="min-width:52px;${v?"background:#e3f4ea;border-color:#2f9e6b":"background:#fbe6e4;border-color:#d9534f"}" title="Klik om ja/nee te wisselen">${v?"ja":"nee"}</button></td>`}).join("")}</tr>`).join("")}</table></div><p class="note">Klik om aanwezig ja/nee te wisselen. Verpleegkundigen zien dit bovenaan hun scherm.</p></div>`;
+  return `<h2 style="margin:0 0 8px">Vandaag · ${dayLabel(todayIso)}</h2>${bedCard}${headCards}${chartCard}
   <div class="grid two"><div class="card"><h2>Bezetting vandaag</h2><table><tr><th>Afdeling</th>${base().map(b=>`<th class="c">${b.label}</th>`).join("")}</tr>
   ${S.wards.map((w,wi)=>`<tr><td>${esc(w.name)}</td>${rows[wi].map(r=>`<td class="c"><span class="pill p-${tone(r)}" title="Gekwalificeerd: ${r.q}/${r.w.minQual}">${r.h}/${r.n}${r.q<r.w.minQual?" ⚠":""}</span></td>`).join("")}</tr>`).join("")}</table>
   <p class="note">Aanwezig/nodig per dienst. ⚠ = te weinig gekwalificeerden.</p></div>
@@ -1140,13 +1141,19 @@ function gcalCard(s){const g=ui.gcal||{},evs=calEvents(),nconf=evs.length?range(
   ${evs.length?`<div class="tools" style="margin-top:8px"><button class="btn" data-act="gcalclear">Privéafspraken verbergen</button></div>`:""}
   <p class="note" style="margin-top:6px">${esc(g.msg||"")}${evs.length?` ${nconf?`<b style="color:var(--bad)">${nconf} afspra${nconf>1?"ken botsen":"ak botst"} met een dienst.</b>`:"Geen botsingen met je diensten."}`:""}</p>
   <p class="note">Apple en de meeste andere agenda's hebben geen directe koppeling die deze pagina kan gebruiken. Het .ics-bestand werkt overal: dubbelklik erop (Apple Agenda: Alles toevoegen) of kies in je agenda "Importeren". Opnieuw downloaden na een roosterwijziging werkt de diensten bij omdat elke dienst een vaste ID heeft.</p></div>`}
+// Aanwezigheid hoofdverpleegkundige per afdeling en dag (standaard: ma-vr ja, weekend nee)
+const headIn=(wid,i)=>{const v=((S.headIn||{})[wid]||{})[i];return v==null?dowOf(i)<5:!!v};
+const headBanner=(wid,edit)=>{const days=range(todayIso,addDays(todayIso,6)),w=S.wards.find(x=>x.id===wid);if(!w)return "";const now=headIn(wid,todayIso);
+  return `<div class="card" style="margin-bottom:14px;border-left:6px solid ${now?"#2f9e6b":"#d9534f"}"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px"><div><div class="mini">Hoofdverpleegkundige${edit?" · "+esc(w.name):""} vandaag</div><div style="font-size:22px;font-weight:700;color:${now?"#2f9e6b":"#d9534f"}">${now?"✅ Aanwezig: ja":"❌ Aanwezig: nee"}</div></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap">${days.map(i=>{const v=headIn(wid,i);const b=`${dayLabel(i).split(" ").slice(0,2).join(" ")}<br><b>${v?"ja":"nee"}</b>`;return edit?`<button class="btn" data-act="headtoggle" data-w="${wid}" data-d="${i}" style="min-width:64px;line-height:1.2;${v?"background:#e3f4ea;border-color:#2f9e6b":"background:#fbe6e4;border-color:#d9534f"}" title="Klik om aanwezigheid te wisselen">${b}</button>`:`<span style="min-width:64px;text-align:center;padding:4px 8px;border-radius:8px;line-height:1.2;font-size:12px;${v?"background:#e3f4ea":"background:#fbe6e4"}">${b}</span>`}).join("")}</div></div>
+  ${edit?`<p class="mini" style="margin:6px 0 0">Klik op een dag om ja/nee te wisselen. Verpleegkundigen zien dit in hun weergave.</p>`:""}</div>`};
 function mine(){
   const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "<p>Geen personeel.</p>";
   const m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===todayIso.slice(0,7)),wk=range(weekIso(0),weekIso(6)),nx=range(todayIso,addDays(todayIso,13));
   const mates=(i,c)=>c?wardStaff(s.ward).filter(x=>x.id!==s.id&&cellCode(x,i)===c&&!leaveAt(x,i)).map(x=>x.name.split(" ")[0]):[];
   const todo=S.approvals.filter(a=>a.staff===s.id&&a.status==="Sent"),vs=violations(s,nx);
   const nxt=nx.find(i=>{const k=code(cellCode(s,i));return k&&k.kind==="work"});
-  return `<h2 style="margin:0 0 8px">Hoi ${esc(s.name.split(" ")[0])} 👋</h2>
+  return `<h2 style="margin:0 0 8px">Hoi ${esc(s.name.split(" ")[0])} 👋</h2>${headBanner(s.ward,false)}
   <div class="grid kpis"><div class="card kpi"><div class="l">Volgende dienst</div><div class="v">${nxt?dayLabel(nxt)+" · "+cellCode(s,nxt):"–"}</div></div>
   <div class="card kpi"><div class="l">Uren deze week</div><div class="v">${hoursIn(s,wk)} / ${s.maxWeek}</div></div>
   <div class="card kpi"><div class="l">Uren deze maand</div><div class="v">${hoursIn(s,md)}</div></div>
@@ -1357,6 +1364,7 @@ document.addEventListener("click",e=>{
   else if(a==="plselclr"){ui.bsel=[]}
   else if(a==="pldelsel"){delSel();return}
   else if(a==="dsreset"){ui.dsPct=null}
+  else if(a==="headtoggle"){S.headIn=S.headIn||{};const m=S.headIn[t.dataset.w]=S.headIn[t.dataset.w]||{};m[t.dataset.d]=!headIn(t.dataset.w,t.dataset.d);save()}
   else if(a==="cpstart"){ui.cp={from:t.dataset.s,to:[],f:LIM.map(x=>x[0]).filter(k=>k!=="offDays")}}
   else if(a==="cpcancel"){ui.cp=null}
   else if(a==="cpsel"){const c=ui.cp,src=S.staff.find(s=>s.id===c.from),m=t.dataset.m,q=(ui.pq||"").toLowerCase();c.to=m==="none"?[]:S.staff.filter(s=>s.id!==c.from&&(m==="role"?s.role===src.role:m==="ward"?s.ward===src.ward:(!ui.pw||s.ward===ui.pw)&&(!ui.pr||s.role===ui.pr)&&(!ui.pg||s.group===ui.pg)&&(!q||(s.name+s.email).toLowerCase().includes(q)))).map(s=>s.id)}
