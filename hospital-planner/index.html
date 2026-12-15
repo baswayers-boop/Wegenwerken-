@@ -935,7 +935,18 @@ function mine(){
   <div class="card" style="margin-top:14px"><h2>Mijn komende 14 dagen · ${esc(wardName(s.ward))}</h2><div class="scroll"><table><tr><th>Dag</th><th>Dienst</th><th>Tijd</th><th>Met wie</th></tr>
   ${nx.map(i=>{const c=cellCode(s,i),k=code(c);return `<tr><td>${dayLabel(i)}${i===todayIso?" <span class='pill p-ok'>vandaag</span>":""}</td><td>${c?`<span class="pill" style="${cstyle(k)}">${esc(c)}</span> ${k?esc(k.label):""}`:"<span class='mini'>vrij</span>"}</td><td class="mini">${k&&k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":""}</td><td class="mini">${mates(i,c).join(", ")}</td></tr>`}).join("")}</table></div>
   ${vs.length?`<p class="note">⚠ ${vs.length} regel(s) in je rooster zijn niet in orde — bespreek met je hoofdverpleegkundige.</p>`:""}
-  <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
+  <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="team">Team-rooster</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
+function team(){
+  const me=S.staff.find(x=>x.id===ui.asStaff);if(!me)return "";const w=S.wards.find(x=>x.id===me.ward)||S.wards[0];
+  const span=ui.tSpan||14,off=ui.tOff||0,from=addDays(weekIso(0),off*7),days=range(from,addDays(from,span-1));
+  const st=wardStaff(w.id).filter(s=>["Nurse","Care assistant"].includes(s.role)||s.id===me.id).sort((a,b)=>(a.id===me.id?-1:b.id===me.id?1:0)||a.name.localeCompare(b.name));
+  const seg=[[7,"Week"],[14,"2 weken"],[28,"Maand"]].map(([n,l])=>`<button class="btn ${span===n?"on":""}" data-act="tspan" data-n="${n}">${l}</button>`).join("");
+  const sh=s=>s.name;
+  return `<div class="tools"><span class="seg">${seg}</span><span class="seg"><button class="btn" data-act="toff" data-n="-1">◀</button><button class="btn" data-act="toff" data-n="0">Vandaag</button><button class="btn" data-act="toff" data-n="1">▶</button></span><b>${esc(w.name)} · ${dayLabel(days[0])} – ${dayLabel(days[days.length-1])}</b></div>
+  <div class="rwrap"><table class="rt"><thead><tr class="h2"><th class="nm">Collega</th>${days.map(i=>`<th class="${dowOf(i)>=5?"we ":""}${i===todayIso?"today":""}" style="min-width:${span>14?30:46}px">${span>14?(+i.slice(8)):DAYS[dowOf(i)]+" "+(+i.slice(8))}</th>`).join("")}</tr></thead><tbody>
+  ${st.map(s=>`<tr${s.id===me.id?' style="outline:2px solid var(--accent)"':""}><td class="nm"><b>${esc(sh(s))}</b>${s.id===me.id?' <span class="pill p-ok" style="padding:0 6px">ik</span>':""} <span class="mini">${ROLEAB[s.role]}${s.grade}</span></td>${days.map(i=>{const c=cellCode(s,i),k=code(c);return `<td class="rc ${dowOf(i)>=5?"we ":""}${i===todayIso?"today ":""}${leaveAt(s,i)?"lv":""}" title="${esc(s.name)} · ${dayLabel(i)}: ${k?esc(k.label):"vrij"}" style="${cstyle(k)}">${esc(c)}</td>`}).join("")}</tr>`).join("")}
+  ${base().map(({c,label})=>`<tr><td class="nm" style="font-size:11px;color:var(--mute)">Bezetting ${esc(label)}</td>${days.map(i=>{const h=have(w,i,c),n=need(w,c);return `<td class="cv ${h>=n?"ok":i<todayIso&&!h?"":"no"}" title="${dayLabel(i)} ${esc(label)}: ${h}/${n}">${span>14?"":h+"/"+n}</td>`}).join("")}</tr>`).join("")}</tbody></table></div>
+  <p class="note">Zo staat het hele team ingeroosterd. Jouw eigen rij staat bovenaan omlijnd. Wil je ruilen met een collega? Ga naar <a data-tab="portal" style="cursor:pointer;text-decoration:underline">Ruilen & wensen</a>.</p>`}
 function openShifts(){
   S.offers=S.offers||[];const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "";const w=S.wards.find(x=>x.id===s.ward)||S.wards[0];
   const days=range(todayIso,addDays(todayIso,13)),gp=gaps(w,days).filter(g=>{const k=code(cellCode(s,g.i));return !(cellCode(s,g.i))&&!leaveAt(s,g.i)});
@@ -960,7 +971,7 @@ function fairness(){
   :`<div class="scroll"><table><tr><th>Naam</th><th>Afdeling</th><th class="c">Nachten</th><th class="c">Avonden</th><th class="c">Weekenddiensten</th><th class="c">Uren</th><th class="c">Overwerk</th></tr>
    ${rowsH.map(x=>`<tr><td>${esc(x.s.name)}</td><td>${esc(wardName(x.s.ward))}</td><td class="c"><span class="pill p-${tone(x.n,a.n)}">${x.n}</span></td><td class="c"><span class="pill p-${tone(x.e,a.e)}">${x.e}</span></td><td class="c"><span class="pill p-${tone(x.we,a.we)}">${x.we}</span></td><td class="c">${x.h}</td><td class="c">${x.ot?fmtMin(x.ot):"–"}</td></tr>`).join("")}
    <tr><td><b>Gemiddelde</b></td><td></td><td class="c">${a.n.toFixed(1)}</td><td class="c">${a.e.toFixed(1)}</td><td class="c">${a.we.toFixed(1)}</td><td class="c">${Math.round(a.h)}</td><td></td></tr></table></div>`}</div>`}
-const TABS=[["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
+const TABS=[["team","Team-rooster",team],["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
   ui.persona=ui.persona||(localStorage.getItem("hp-persona")||"head");const NU=ui.persona==="nurse";
   if(!S.staff.some(s=>s.id===ui.asStaff))ui.asStaff=(S.staff[0]||{}).id;
@@ -984,8 +995,8 @@ function renderIn(){
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
   bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
-  const HEAD=["dagstart","roster","requests","approvals","floor","kosten","fair","more"],NURSE=["mine","portal","open","fair"];
-  const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open"].includes(k)&&k!=="more"||k==="more");
+  const HEAD=["dagstart","roster","requests","approvals","floor","kosten","fair","more"],NURSE=["mine","team","portal","open","fair"];
+  const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open","team"].includes(k)&&k!=="more"||k==="more");
   if(!allowed.includes(ui.tab))ui.tab=ui.persona==="nurse"?"mine":"dagstart";
   const lab={portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
   const shown=ui.persona==="nurse"?NURSE:HEAD,onMore=ui.persona!=="nurse"&&!HEAD.includes(ui.tab);
@@ -1066,6 +1077,8 @@ document.addEventListener("click",e=>{
   else if(a==="offer"){S.offers=S.offers||[];S.offers.push({id:"o"+Date.now(),staff:ui.asStaff,ward:t.dataset.w,date:t.dataset.d,shift:t.dataset.c,status:"Aangeboden"})}
   else if(a==="offerdel"){S.offers=(S.offers||[]).filter(o=>o.id!==t.dataset.id)}
   else if(a==="offeraccept"){const o=(S.offers||[]).find(x=>x.id===t.dataset.id);if(o){(S.roster[o.staff]=S.roster[o.staff]||{})[o.date]=o.shift;o.status="Ingeroosterd";S.offers=S.offers.filter(x=>x===o||!(x.ward===o.ward&&x.date===o.date&&x.shift===o.shift&&false))}}
+  else if(a==="tspan")ui.tSpan=+t.dataset.n
+  else if(a==="toff"){const n=+t.dataset.n;ui.tOff=n?(ui.tOff||0)+n*Math.max(1,(ui.tSpan||14)/7):0}
   else if(a==="fmode")ui.floorMode=t.dataset.v
   else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
