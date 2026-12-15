@@ -81,7 +81,9 @@ nav button{padding:6px 10px}
 <header class="no-print">
   <h1>Ziekenhuis Resourceplanner<small id="sub"></small></h1>
   <nav id="nav"></nav>
-  <label style="font-size:12px;color:var(--mute)">Alleen afdeling <select id="fwSel"></select></label>
+  <label style="font-size:12px;color:var(--mute)">Weergave <select id="personaSel"><option value="head">Hoofdverpleegkundige</option><option value="nurse">Verpleegkundige</option></select></label>
+  <label style="font-size:12px;color:var(--mute)" id="whoLbl">Ik ben <select id="whoSel"></select></label>
+  <label style="font-size:12px;color:var(--mute)" id="fwLbl">Alleen afdeling <select id="fwSel"></select></label>
   <label style="font-size:12px;color:var(--mute)">Dienstmodel <select id="modelSel"><option value="3">3 diensten / dag (8 u)</option><option value="2">2 diensten / dag (12 u)</option></select></label>
   <button class="btn" id="bell" title="Waarschuwingen"></button>
   <button class="btn" id="reset" title="Demodata terugzetten">Demodata herstellen</button>
@@ -898,26 +900,97 @@ function theatres(){
   <label>Minuten<input type="number" name="dur" value="90" min="15" step="15" required></label><button class="btn pri">Boeken op ${DAYS[ui.day]}</button></form></div>`}
 
 
-const TABS=[["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
+
+/* ---------- weergave per rol ---------- */
+const MORE=[["people","Personeel","Personen, rollen, uurtarieven, import"],["overtime","Overwerk","Overwerk per persoon per 15 minuten"],["portal","Personeelsportaal","Voorbeeld van wat een collega ziet"],["external","Extern","Externe bureaus en boekingen"],["beds","Afdelingen","Bedden, bezetting, contactpersonen"],["theatres","OK's","Operatiekamers"],["rules","Regels & codes","Regels, drempels, eigen codes"],["report","Rapport","Rapport en PDF"]];
+function moreTab(){return `<div class="grid two">${MORE.map(([k,l,d])=>`<div class="card" data-tab="${k}" style="cursor:pointer"><h2>${l}</h2><div class="mini">${d}</div></div>`).join("")}</div>`}
+const isNight=c=>c==="N",isWe=i=>dowOf(i)>=5;
+function dagstart(){
+  S.offers=S.offers||[];const days=range(todayIso,addDays(todayIso,6));
+  const rows=S.wards.map(w=>base().map(({c,label})=>{const h=have(w,todayIso,c),n=need(w,c),q=haveQ(w,todayIso,c);return {w,label,h,n,q,ok:h>=n&&q>=(w.minQual||0)}}));
+  const tone=r=>r.ok?"ok":r.h>=r.n?"warn":"bad";
+  const gp=S.wards.flatMap(w=>gaps(w,days).map(g=>({...g,w})));
+  const pend=S.requests.filter(r=>r.status==="Pending"),pr=S.proposals.filter(p=>p.status==="Wacht op planner"),offers=S.offers.filter(o=>o.status==="Aangeboden"),dec=S.approvals.filter(a=>a.status==="Declined");
+  const viol=allViol();
+  const todo=[[pr.length,"ruilvoorstellen wachten op jouw besluit","approvals"],[pend.length,"verlof-/wensverzoeken in behandeling","requests"],[offers.length,"collega's bieden zich aan voor open diensten","dagstart"],[dec.length,"geweigerde goedkeuringen","approvals"],[viol.length,"regelovertredingen in de roosterperiode","roster"]].filter(x=>x[0]);
+  return `<h2 style="margin:0 0 8px">Vandaag · ${dayLabel(todayIso)}</h2>
+  <div class="grid two"><div class="card"><h2>Bezetting vandaag</h2><table><tr><th>Afdeling</th>${base().map(b=>`<th class="c">${b.label}</th>`).join("")}</tr>
+  ${S.wards.map((w,wi)=>`<tr><td>${esc(w.name)}</td>${rows[wi].map(r=>`<td class="c"><span class="pill p-${tone(r)}" title="Gekwalificeerd: ${r.q}/${r.w.minQual}">${r.h}/${r.n}${r.q<r.w.minQual?" ⚠":""}</span></td>`).join("")}</tr>`).join("")}</table>
+  <p class="note">Aanwezig/nodig per dienst. ⚠ = te weinig gekwalificeerden.</p></div>
+  <div class="card"><h2>Acties voor jou (${todo.reduce((t,x)=>t+x[0],0)})</h2>${todo.length?`<ul class="alerts">${todo.map(([n,l,tb])=>`<li class="a-warn"><b>${n}</b> ${l}<a data-tab="${tb}">openen</a></li>`).join("")}</ul>`:`<p class="mini">Niets openstaand. 👍</p>`}</div></div>
+  <div class="card" style="margin-top:14px"><h2>Open diensten komende 7 dagen (${gp.length})</h2>${gp.length?`<table><tr><th>Afdeling</th><th>Dag</th><th>Dienst</th><th class="c">Bezet</th><th>Aanbod collega's</th></tr>${gp.slice(0,30).map(g=>{const of=S.offers.filter(o=>o.ward===g.w.id&&o.date===g.i&&o.shift===g.c&&o.status==="Aangeboden");return `<tr><td>${esc(g.w.name)}</td><td>${dayLabel(g.i)}</td><td>${g.c}</td><td class="c"><span class="pill p-bad">${g.h}/${g.n}</span></td><td>${of.map(o=>`${esc(staffName(o.staff))} <button class="btn" data-act="offeraccept" data-id="${o.id}">Inroosteren</button> <button class="x" data-act="offerdel" data-id="${o.id}">×</button>`).join("<br>")||"<span class=\"mini\">–</span>"}</td></tr>`}).join("")}</table>${gp.length>30?`<p class="mini">…en nog ${gp.length-30}</p>`:""}<div class="tools" style="margin-top:8px"><button class="btn" data-tab="roster">Naar rooster / auto-invullen</button><button class="btn" data-tab="external">Externe inzet</button></div>`:`<p class="mini">Alle diensten zijn gedekt.</p>`}</div>
+  <div class="card" style="margin-top:14px"><h2>Waarschuwingen</h2><ul class="alerts">${warnList(6)||""}</ul></div>`}
+function mine(){
+  const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "<p>Geen personeel.</p>";
+  const m0=todayIso.slice(0,8)+"01",md=range(m0,addDays(m0,30)).filter(i=>i.slice(0,7)===todayIso.slice(0,7)),wk=range(weekIso(0),weekIso(6)),nx=range(todayIso,addDays(todayIso,13));
+  const mates=(i,c)=>c?wardStaff(s.ward).filter(x=>x.id!==s.id&&cellCode(x,i)===c&&!leaveAt(x,i)).map(x=>x.name.split(" ")[0]):[];
+  const todo=S.approvals.filter(a=>a.staff===s.id&&a.status==="Sent"),vs=violations(s,nx);
+  const nxt=nx.find(i=>{const k=code(cellCode(s,i));return k&&k.kind==="work"});
+  return `<h2 style="margin:0 0 8px">Hoi ${esc(s.name.split(" ")[0])} 👋</h2>
+  <div class="grid kpis"><div class="card kpi"><div class="l">Volgende dienst</div><div class="v">${nxt?dayLabel(nxt)+" · "+cellCode(s,nxt):"–"}</div></div>
+  <div class="card kpi"><div class="l">Uren deze week</div><div class="v">${hoursIn(s,wk)} / ${s.maxWeek}</div></div>
+  <div class="card kpi"><div class="l">Uren deze maand</div><div class="v">${hoursIn(s,md)}</div></div>
+  <div class="card kpi"><div class="l">Overwerk deze maand</div><div class="v">${fmtMin(otIn(s,md))}</div></div></div>
+  ${todo.length?`<div class="card" style="margin-top:14px"><h2>Wacht op jouw antwoord (${todo.length})</h2><ul class="alerts">${todo.map(a=>`<li class="a-warn">${esc(a.title)}<a data-tab="portal">beantwoorden</a></li>`).join("")}</ul></div>`:""}
+  <div class="card" style="margin-top:14px"><h2>Mijn komende 14 dagen · ${esc(wardName(s.ward))}</h2><div class="scroll"><table><tr><th>Dag</th><th>Dienst</th><th>Tijd</th><th>Met wie</th></tr>
+  ${nx.map(i=>{const c=cellCode(s,i),k=code(c);return `<tr><td>${dayLabel(i)}${i===todayIso?" <span class='pill p-ok'>vandaag</span>":""}</td><td>${c?`<span class="pill" style="${cstyle(k)}">${esc(c)}</span> ${k?esc(k.label):""}`:"<span class='mini'>vrij</span>"}</td><td class="mini">${k&&k.kind==="work"?pad(k.start)+":00–"+pad(k.end%24)+":00":""}</td><td class="mini">${mates(i,c).join(", ")}</td></tr>`}).join("")}</table></div>
+  ${vs.length?`<p class="note">⚠ ${vs.length} regel(s) in je rooster zijn niet in orde — bespreek met je hoofdverpleegkundige.</p>`:""}
+  <div class="tools" style="margin-top:8px"><button class="btn pri" data-tab="portal">Ruilen of vrij aanvragen</button><button class="btn" data-tab="open">Open diensten</button></div></div>`}
+function openShifts(){
+  S.offers=S.offers||[];const s=S.staff.find(x=>x.id===ui.asStaff);if(!s)return "";const w=S.wards.find(x=>x.id===s.ward)||S.wards[0];
+  const days=range(todayIso,addDays(todayIso,13)),gp=gaps(w,days).filter(g=>{const k=code(cellCode(s,g.i));return !(cellCode(s,g.i))&&!leaveAt(s,g.i)});
+  const my=S.offers.filter(o=>o.staff===s.id);
+  return `<div class="card"><h2>Open diensten op ${esc(w.name)} (14 dagen)</h2><p class="mini">Hier kun je aangeven dat je wilt bijspringen. Je hoofdverpleegkundige beslist en controleert of het binnen jouw regels past.</p>
+  ${gp.length?`<table><tr><th>Dag</th><th>Dienst</th><th>Past bij mij?</th><th></th></tr>${gp.map(g=>{const had=my.find(o=>o.date===g.i&&o.shift===g.c&&o.status==="Aangeboden");
+   const old=S.roster[s.id]&&S.roster[s.id][g.i];S.roster[s.id]=S.roster[s.id]||{};S.roster[s.id][g.i]=g.c;const v=violations(s,range(addDays(g.i,-7),addDays(g.i,7))).filter(x=>x.i===g.i&&x.r!=="gap");if(old)S.roster[s.id][g.i]=old;else delete S.roster[s.id][g.i];
+   return `<tr><td>${dayLabel(g.i)}</td><td>${g.c}</td><td>${v.length?`<span class="pill p-bad" title="${esc(v.map(x=>x.m).join("; "))}">nee</span>`:`<span class="pill p-ok">ja</span>`}</td><td>${had?`<span class="pill p-ok">aangeboden</span>`:`<button class="btn pri" data-act="offer" data-w="${w.id}" data-d="${g.i}" data-c="${g.c}" ${v.length?"disabled":""}>Ik kan bijspringen</button>`}</td></tr>`}).join("")}</table>`:`<p class="mini">Geen open diensten waarvoor jij beschikbaar bent. 🎉</p>`}</div>
+  ${my.length?`<div class="card" style="margin-top:14px"><h2>Mijn aanbod</h2>${my.map(o=>`<div class="mini">${dayLabel(o.date)} · ${o.shift} · <b>${o.status}</b> ${o.status==="Aangeboden"?`<button class="x" data-act="offerdel" data-id="${o.id}">×</button>`:""}</div>`).join("")}</div>`:""}`}
+function fairness(){
+  const nurse=ui.persona==="nurse",me=S.staff.find(x=>x.id===ui.asStaff),from=addDays(weekIso(0),-28),days=range(from,addDays(weekIso(0),62)).filter(i=>S.staff.some(s=>(S.roster[s.id]||{})[i]));
+  const list=(nurse&&me?wardStaff(me.ward):S.staff.filter(s=>!ui.fw||s.ward===ui.fw));
+  const st=list.filter(s=>["Nurse","Care assistant"].includes(s.role)).map(s=>{const c=i=>cellCode(s,i);return {s,n:days.filter(i=>c(i)==="N").length,we:days.filter(i=>isWe(i)&&code(c(i))&&code(c(i)).kind==="work").length,e:days.filter(i=>c(i)==="E").length,h:hoursIn(s,days),ot:otIn(s,days)}});
+  const avg=k=>st.length?st.reduce((t,x)=>t+x[k],0)/st.length:0,a={n:avg("n"),we:avg("we"),e:avg("e"),h:avg("h")};
+  const tone=(v,m)=>m&&v>m*1.3?"bad":m&&v>m*1.15?"warn":"ok";
+  const rowsH=st.slice().sort((x,y)=>(y.n+y.we)-(x.n+x.we));
+  return `<div class="card"><h2>Eerlijke verdeling · ${fmt(days[0]||from)} – ${fmt(days[days.length-1]||from)}</h2>
+  <p class="mini">Aantal nacht-, avond- en weekenddiensten per persoon, vergeleken met het gemiddelde van de afdeling (${nurse&&me?esc(wardName(me.ward)):"geselecteerd"}). Rood = meer dan 30% boven het gemiddelde.</p>
+  ${nurse?(()=>{const x=st.find(y=>y.s.id===ui.asStaff);return x?`<table><tr><th></th><th class="c">Nachten</th><th class="c">Avonden</th><th class="c">Weekenddiensten</th><th class="c">Uren</th></tr>
+   <tr><td><b>Ik</b></td><td class="c"><span class="pill p-${tone(x.n,a.n)}">${x.n}</span></td><td class="c"><span class="pill p-${tone(x.e,a.e)}">${x.e}</span></td><td class="c"><span class="pill p-${tone(x.we,a.we)}">${x.we}</span></td><td class="c">${x.h}</td></tr>
+   <tr><td>Gemiddelde afdeling</td><td class="c">${a.n.toFixed(1)}</td><td class="c">${a.e.toFixed(1)}</td><td class="c">${a.we.toFixed(1)}</td><td class="c">${Math.round(a.h)}</td></tr></table>`:"<p class='mini'>Geen gegevens.</p>"})()
+  :`<div class="scroll"><table><tr><th>Naam</th><th>Afdeling</th><th class="c">Nachten</th><th class="c">Avonden</th><th class="c">Weekenddiensten</th><th class="c">Uren</th><th class="c">Overwerk</th></tr>
+   ${rowsH.map(x=>`<tr><td>${esc(x.s.name)}</td><td>${esc(wardName(x.s.ward))}</td><td class="c"><span class="pill p-${tone(x.n,a.n)}">${x.n}</span></td><td class="c"><span class="pill p-${tone(x.e,a.e)}">${x.e}</span></td><td class="c"><span class="pill p-${tone(x.we,a.we)}">${x.we}</span></td><td class="c">${x.h}</td><td class="c">${x.ot?fmtMin(x.ot):"–"}</td></tr>`).join("")}
+   <tr><td><b>Gemiddelde</b></td><td></td><td class="c">${a.n.toFixed(1)}</td><td class="c">${a.e.toFixed(1)}</td><td class="c">${a.we.toFixed(1)}</td><td class="c">${Math.round(a.h)}</td><td></td></tr></table></div>`}</div>`}
+const TABS=[["dagstart","Dagstart",dagstart],["mine","Mijn rooster",mine],["open","Open diensten",openShifts],["fair","Eerlijkheid",fairness],["more","Instellingen",moreTab],["overview","Overzicht",overview],["people","Personeel",people],["requests","Vakantie & verzoeken",requests],["roster","Rooster",roster],["overtime","Overwerk",overtime],["approvals","Goedkeuringen",approvals],["portal","Personeelsportaal",portal],["external","Extern",external],["kosten","Kosten",kosten],["beds","Afdelingen",beds],["floor","Werkvloer",floor],["theatres","OK's",theatres],["rules","Regels & codes",rules],["report","Rapport",report]];
 function render(){
-  const fw=ui.fw&&S.wards.some(w=>w.id===ui.fw)?ui.fw:"";ui.fw=fw;
+  ui.persona=ui.persona||(localStorage.getItem("hp-persona")||"head");const NU=ui.persona==="nurse";
+  if(!S.staff.some(s=>s.id===ui.asStaff))ui.asStaff=(S.staff[0]||{}).id;
+  document.getElementById("personaSel").value=ui.persona;document.getElementById("whoLbl").style.display=NU?"":"none";document.getElementById("fwLbl").style.display=NU?"none":"";
+  document.getElementById("whoSel").innerHTML=S.staff.map(s=>`<option value="${s.id}" ${s.id===ui.asStaff?"selected":""}>${esc(s.name)}</option>`).join("");
+  const me=S.staff.find(s=>s.id===ui.asStaff);
+  const fw=NU&&me?me.ward:(ui.fw&&S.wards.some(w=>w.id===ui.fw)?ui.fw:"");if(!NU)ui.fw=fw;
   const fs=document.getElementById("fwSel");fs.innerHTML=`<option value="">Alle afdelingen</option>`+S.wards.map(w=>`<option value="${w.id}" ${w.id===fw?"selected":""}>${esc(w.name)}</option>`).join("");
   if(!fw)return renderIn();
+  const keepAs=ui.asStaff;
   const bak={wards:S.wards,staff:S.staff,requests:S.requests,approvals:S.approvals,extBook:S.extBook,rooms:S.rooms,contacts:S.contacts,proposals:S.proposals};
   ui.ward=ui.rw=ui.cw=ui.ow=ui.pw=ui.rep&&(ui.rep.ward=fw)||fw;
   try{const ids=new Set(S.staff.filter(s=>s.ward===fw).map(s=>s.id));
     S.wards=S.wards.filter(w=>w.id===fw);S.staff=S.staff.filter(s=>ids.has(s.id));S.requests=S.requests.filter(r=>ids.has(r.staff));S.approvals=S.approvals.filter(a=>ids.has(a.staff));
     S.extBook=S.extBook.filter(b=>b.ward===fw);S.rooms=(S.rooms||[]).filter(r=>r.ward===fw);S.contacts=(S.contacts||[]).filter(c=>c.ward===fw);S.proposals=(S.proposals||[]).filter(p=>(p.edits||[]).some(e=>ids.has(e.s)));
     if(!ids.has(ui.asStaff))ui.asStaff=[...ids][0];
-    renderIn()}finally{Object.assign(S,bak)}
+    renderIn()}finally{Object.assign(S,bak);if(NU)ui.asStaff=keepAs}
 }
 function renderIn(){
   document.getElementById("sub").textContent=`Week van ${fmt(weekIso(0))} · demodata, opgeslagen in deze browser`;
   document.getElementById("modelSel").value=S.model;
   const wn=warnings(),cr=wn.filter(x=>x.sev==="critical").length,wr=wn.filter(x=>x.sev==="warning").length,bell=document.getElementById("bell");
   bell.textContent=`🔔 ${cr+wr}`;bell.style.cssText=cr?"background:var(--bad);color:#fff;border-color:var(--bad)":wr?"background:var(--warn-s);color:var(--warn)":"";bell.title=`${cr} critical, ${wr} warnings`;
-  document.getElementById("nav").innerHTML=TABS.map(([k,l])=>`<button class="${k===ui.tab?"on":""}" data-tab="${k}">${l}</button>`).join("");
-  document.getElementById("main").innerHTML=TABS.find(t=>t[0]===ui.tab)[2]();
+  const HEAD=["dagstart","roster","requests","approvals","floor","kosten","fair","more"],NURSE=["mine","portal","open","fair"];
+  const allowed=ui.persona==="nurse"?NURSE:TABS.map(x=>x[0]).filter(k=>!["mine","open"].includes(k)&&k!=="more"||k==="more");
+  if(!allowed.includes(ui.tab))ui.tab=ui.persona==="nurse"?"mine":"dagstart";
+  const lab={portal:ui.persona==="nurse"?"Ruilen & wensen":"Personeelsportaal",fair:ui.persona==="nurse"?"Eerlijk verdeeld":"Eerlijkheid"};
+  const shown=ui.persona==="nurse"?NURSE:HEAD,onMore=ui.persona!=="nurse"&&!HEAD.includes(ui.tab);
+  document.getElementById("nav").innerHTML=shown.map(k=>{const tb=TABS.find(x=>x[0]===k);return `<button class="${k===ui.tab||(k==="more"&&onMore)?"on":""}" data-tab="${k}">${lab[k]||tb[1]}</button>`}).join("");
+  document.getElementById("main").innerHTML=(onMore?`<p class="note no-print"><a data-tab="more" style="cursor:pointer;text-decoration:underline">← Instellingen</a></p>`:"")+TABS.find(t=>t[0]===ui.tab)[2]();
 }
 const norm=()=>S.staff.forEach(s=>{if(!S.roster[s.id])S.roster[s.id]={}});
 document.addEventListener("click",e=>{
@@ -990,6 +1063,9 @@ document.addEventListener("click",e=>{
   else if(a==="simsubmit"){const s=staffById(ui.asStaff),st=simState(s);if(st.ed.length&&simulate(st.ed).ok){addProposal(st.ed,s.id);const p=S.proposals[S.proposals.length-1];sendProposal(p,s.id);ui.simMsg=p.status==="Verstuurd"?"Verzoek ingediend: de collega moet eerst akkoord gaan.":"Verzoek ingediend: wacht op goedkeuring van de planner."}}
   else if(a==="genrooms"){const id=t.dataset.id,w=S.wards.find(x=>x.id===id);if(S.rooms.some(r=>r.ward===id)){ui.wmsg="Deze afdeling heeft al kamers."}else{let left=w.beds,occ=w.occ,n=1;while(left>0){const b=Math.min(4,left);const o=Math.min(b,occ);S.rooms.push({id:"r"+Date.now()+n,ward:id,num:String(S.wards.findIndex(x=>x.id===id)+1)+String(n).padStart(2,"0"),sex:"Alle",active:true,type:b===1?"Eenpersoonskamer":b===2?"Tweepersoonskamer":"Meerpersoonskamer",beds:b,occ:o,note:""});left-=b;occ-=o;n++}}}
   else if(a==="delroom"){const r=S.rooms.find(x=>x.id===t.dataset.id);S.rooms=S.rooms.filter(x=>x!==r);syncRooms(r.ward)}
+  else if(a==="offer"){S.offers=S.offers||[];S.offers.push({id:"o"+Date.now(),staff:ui.asStaff,ward:t.dataset.w,date:t.dataset.d,shift:t.dataset.c,status:"Aangeboden"})}
+  else if(a==="offerdel"){S.offers=(S.offers||[]).filter(o=>o.id!==t.dataset.id)}
+  else if(a==="offeraccept"){const o=(S.offers||[]).find(x=>x.id===t.dataset.id);if(o){(S.roster[o.staff]=S.roster[o.staff]||{})[o.date]=o.shift;o.status="Ingeroosterd";S.offers=S.offers.filter(x=>x===o||!(x.ward===o.ward&&x.date===o.date&&x.shift===o.shift&&false))}}
   else if(a==="fmode")ui.floorMode=t.dataset.v
   else if(a==="delcontact")S.contacts=S.contacts.filter(k=>k.id!==t.dataset.id);
   else if(a==="delcase")S.cases=S.cases.filter(c=>c.id!==t.dataset.c);
@@ -1014,6 +1090,8 @@ document.addEventListener("change",e=>{
   const t=e.target,d=t.dataset;
   if(d.imp){const f=t.files[0];if(!f)return;const k=d.imp;
     readFile(f).then(rows=>{ui.imp[k]=Object.assign({name:f.name},k==="people"?buildPeople(rows):buildRequests(rows));render()}).catch(x=>{ui.imp[k]={name:f.name,err:"Bestand kon niet gelezen worden: "+x.message,items:[],errs:[]};render()});return}
+  if(t.id==="personaSel"){ui.persona=t.value;localStorage.setItem("hp-persona",t.value);ui.tab=t.value==="nurse"?"mine":"dagstart";return render()}
+  if(t.id==="whoSel"){ui.asStaff=t.value;return render()}
   if(t.id==="fwSel"){ui.fw=t.value;if(t.value)ui.ward=t.value;return render()}
   if(t.id==="modelSel"){S.model=+t.value;if(S.model===2)Object.values(S.roster).forEach(r=>Object.keys(r).forEach(k=>{if(r[k]==="E")r[k]="D"}));save();return render()}
   const ui2={cw:"cw",wardSel:"ward",groupSel:"group",roleSel:"role",pr:"pr",ow:"ow",otDay:"otDay",afSel:"af",asSel:"asStaff",daySel:"day",seasonSel:"season",pw:"pw",pg:"pg",pq:"pq",rs:"rs"}[t.id];
